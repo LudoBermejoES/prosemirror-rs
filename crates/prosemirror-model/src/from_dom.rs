@@ -28,6 +28,9 @@ pub enum ParseAttrs {
     Reject,
 }
 
+pub type TagAttrs = Callback<dyn Fn(&DomElement) -> ParseAttrs + Send + Sync>;
+pub type StyleAttrs = Callback<dyn Fn(&str) -> ParseAttrs + Send + Sync>;
+pub type ClearMark = Callback<dyn Fn(&Mark) -> bool + Send + Sync>;
 pub type ParseContent = Callback<dyn Fn(&DomElement, &Schema) -> Fragment + Send + Sync>;
 pub type ContentElementPath = Callback<dyn Fn(&DomElement) -> Option<Vec<usize>> + Send + Sync>;
 
@@ -43,9 +46,9 @@ pub struct DomParseRule {
     pub close_parent: bool,
     pub skip: bool,
     pub attrs: Option<Value>,
-    pub get_tag_attrs: Option<Callback<dyn Fn(&DomElement) -> ParseAttrs + Send + Sync>>,
-    pub get_style_attrs: Option<Callback<dyn Fn(&str) -> ParseAttrs + Send + Sync>>,
-    pub clear_mark: Option<Callback<dyn Fn(&Mark) -> bool + Send + Sync>>,
+    pub get_tag_attrs: Option<TagAttrs>,
+    pub get_style_attrs: Option<StyleAttrs>,
+    pub clear_mark: Option<ClearMark>,
     pub content_element: Option<String>,
     pub content_element_path: Option<ContentElementPath>,
     pub get_content: Option<ParseContent>,
