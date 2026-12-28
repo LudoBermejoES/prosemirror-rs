@@ -45,8 +45,8 @@ pub fn table_nodes(options: TableNodesOptions) -> Vec<(String, NodeSpec)> {
         attrs: attrs.clone(),
         table_role: Some(role.name().into()),
         isolating: true,
-        parse_dom: vec![DomParseRule { get_tag_attrs: Some(parse_cell), ..DomParseRule::tag(tag) }],
-        to_dom: Some(format),
+        parse_dom: vec![DomParseRule { get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(parse_cell))), ..DomParseRule::tag(tag) }],
+        to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(format))),
         ..Default::default()
     };
     vec![
@@ -56,14 +56,14 @@ pub fn table_nodes(options: TableNodesOptions) -> Vec<(String, NodeSpec)> {
             isolating: true,
             group: options.table_group.clone(),
             parse_dom: vec![DomParseRule::tag("table")],
-            to_dom: Some(|_| DomOutputSpec::element("table", vec![DomOutputSpec::element("tbody", vec![DomOutputSpec::Hole])])),
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("table", vec![DomOutputSpec::element("tbody", vec![DomOutputSpec::Hole])])))),
             ..Default::default()
         }),
         ("table_row".into(), NodeSpec {
             content: Some("(table_cell | table_header)*".into()),
             table_role: Some(TableRole::Row.name().into()),
             parse_dom: vec![DomParseRule::tag("tr")],
-            to_dom: Some(|_| DomOutputSpec::element("tr", vec![DomOutputSpec::Hole])),
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("tr", vec![DomOutputSpec::Hole])))),
             ..Default::default()
         }),
         ("table_cell".into(), cell(TableRole::Cell, "td", |node| cell_dom(node, "td"))),

@@ -19,7 +19,7 @@ pub fn nodes() -> Vec<(String, NodeSpec)> {
                 content: inline_content(),
                 group: block(),
                 parse_dom: vec![DomParseRule::tag("p")],
-                to_dom: Some(|_| container("p")),
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| container("p")))),
                 ..Default::default()
             },
         ),
@@ -30,7 +30,7 @@ pub fn nodes() -> Vec<(String, NodeSpec)> {
                 group: block(),
                 defining: true,
                 parse_dom: vec![DomParseRule::tag("blockquote")],
-                to_dom: Some(|_| container("blockquote")),
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| container("blockquote")))),
                 ..Default::default()
             },
         ),
@@ -39,7 +39,7 @@ pub fn nodes() -> Vec<(String, NodeSpec)> {
             NodeSpec {
                 group: block(),
                 parse_dom: vec![DomParseRule::tag("hr")],
-                to_dom: Some(|_| DomOutputSpec::element("hr", Vec::new())),
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("hr", Vec::new())))),
                 ..Default::default()
             },
         ),
@@ -54,10 +54,10 @@ pub fn nodes() -> Vec<(String, NodeSpec)> {
                     attrs: Some(json!({ "level": level })),
                     ..DomParseRule::tag(format!("h{level}"))
                 }).collect(),
-                to_dom: Some(|node| {
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|node| {
                     let level = node.attrs().and_then(|attrs| attrs["level"].as_u64()).unwrap_or(1);
                     container(&format!("h{level}"))
-                }),
+                }))),
                 ..Default::default()
             },
         ),
@@ -73,7 +73,7 @@ pub fn nodes() -> Vec<(String, NodeSpec)> {
                     preserve_whitespace: Some(Whitespace::Full),
                     ..DomParseRule::tag("pre")
                 }],
-                to_dom: Some(|_| DomOutputSpec::element("pre", vec![container("code")])),
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("pre", vec![container("code")])))),
                 ..Default::default()
             },
         ),
@@ -93,16 +93,16 @@ pub fn nodes() -> Vec<(String, NodeSpec)> {
                     ("title".into(), AttributeSpec::new(Some(Value::Null), Some("string|null"))),
                 ].into(),
                 parse_dom: vec![DomParseRule {
-                    get_tag_attrs: Some(|element| ParseAttrs::Accept(Some(json!({
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|element| ParseAttrs::Accept(Some(json!({
                         "src": element.attr("src"),
                         "alt": element.attr("alt"),
                         "title": element.attr("title"),
-                    })))),
+                    })))))),
                     ..DomParseRule::tag("img[src]")
                 }],
-                to_dom: Some(|node| DomOutputSpec::element_with_attrs(
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|node| DomOutputSpec::element_with_attrs(
                     "img", html_attributes(node.attrs(), &["src", "alt", "title"]), Vec::new(),
-                )),
+                )))),
                 ..Default::default()
             },
         ),
@@ -113,7 +113,7 @@ pub fn nodes() -> Vec<(String, NodeSpec)> {
                 group: inline(),
                 selectable: false,
                 parse_dom: vec![DomParseRule::tag("br")],
-                to_dom: Some(|_| DomOutputSpec::element("br", Vec::new())),
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("br", Vec::new())))),
                 ..Default::default()
             },
         ),
@@ -131,15 +131,15 @@ pub fn marks() -> Vec<(String, MarkSpec)> {
                 ].into(),
                 inclusive: false,
                 parse_dom: vec![DomParseRule {
-                    get_tag_attrs: Some(|element| ParseAttrs::Accept(Some(json!({
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|element| ParseAttrs::Accept(Some(json!({
                         "href": element.attr("href"),
                         "title": element.attr("title"),
-                    })))),
+                    })))))),
                     ..DomParseRule::tag("a[href]")
                 }],
-                to_dom: Some(|mark, _| DomOutputSpec::element_with_attrs(
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|mark, _| DomOutputSpec::element_with_attrs(
                     "a", html_attributes(mark.attrs.as_ref(), &["href", "title"]), vec![DomOutputSpec::Hole],
-                )),
+                )))),
                 ..Default::default()
             },
         ),
@@ -149,32 +149,32 @@ pub fn marks() -> Vec<(String, MarkSpec)> {
                 DomParseRule::tag("em"),
                 DomParseRule::style("font-style=italic"),
                 DomParseRule {
-                    clear_mark: Some(|mark| mark.type_name == "em"),
+                    clear_mark: Some(prosemirror_model::Callback(std::sync::Arc::new(|mark| mark.type_name == "em"))),
                     ..DomParseRule::style("font-style=normal")
                 },
             ],
-            to_dom: Some(|_, _| container("em")),
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| container("em")))),
             ..Default::default()
         }),
         ("strong".into(), MarkSpec {
             parse_dom: vec![
                 DomParseRule::tag("strong"),
                 DomParseRule {
-                    get_tag_attrs: Some(|element| {
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|element| {
                         if element.style("font-weight") == Some("normal") {
                             ParseAttrs::Reject
                         } else {
                             ParseAttrs::Accept(None)
                         }
-                    }),
+                    }))),
                     ..DomParseRule::tag("b")
                 },
                 DomParseRule {
-                    clear_mark: Some(|mark| mark.type_name == "strong"),
+                    clear_mark: Some(prosemirror_model::Callback(std::sync::Arc::new(|mark| mark.type_name == "strong"))),
                     ..DomParseRule::style("font-weight=400")
                 },
                 DomParseRule {
-                    get_style_attrs: Some(|weight| {
+                    get_style_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|weight| {
                         let numeric = weight.len() >= 3 && matches!(weight.as_bytes().first(), Some(b'5'..=b'9'))
                             && weight.bytes().all(|byte| byte.is_ascii_digit());
                         if weight == "bold" || weight == "bolder" || numeric {
@@ -182,16 +182,16 @@ pub fn marks() -> Vec<(String, MarkSpec)> {
                         } else {
                             ParseAttrs::Reject
                         }
-                    }),
+                    }))),
                     ..DomParseRule::style("font-weight")
                 },
             ],
-            to_dom: Some(|_, _| container("strong")),
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| container("strong")))),
             ..Default::default()
         }),
         ("code".into(), MarkSpec {
             parse_dom: vec![DomParseRule::tag("code")],
-            to_dom: Some(|_, _| container("code")),
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| container("code")))),
             ..Default::default()
         }),
     ]

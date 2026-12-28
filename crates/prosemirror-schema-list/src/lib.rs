@@ -11,7 +11,7 @@ pub fn ordered_list() -> NodeSpec {
     NodeSpec {
         attrs: [("order".into(), AttributeSpec::new(Some(json!(1)), Some("number")))].into(),
         parse_dom: vec![DomParseRule {
-            get_tag_attrs: Some(|element| {
+            get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|element| {
                 let order = element.attr("start").map_or_else(|| json!(1), |start| {
                     let start = start.trim();
                     if start.is_empty() {
@@ -23,14 +23,14 @@ pub fn ordered_list() -> NodeSpec {
                     }
                 });
                 ParseAttrs::Accept(Some(json!({ "order": order })))
-            }),
+            }))),
             ..DomParseRule::tag("ol")
         }],
-        to_dom: Some(|node| {
+        to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|node| {
             let order = node.attrs().and_then(|attrs| attrs["order"].as_f64()).unwrap_or(1.0);
             let attrs = if order == 1.0 { Vec::new() } else { vec![DomAttribute::new("start", order.to_string())] };
             DomOutputSpec::element_with_attrs("ol", attrs, vec![DomOutputSpec::Hole])
-        }),
+        }))),
         ..Default::default()
     }
 }
@@ -38,7 +38,7 @@ pub fn ordered_list() -> NodeSpec {
 pub fn bullet_list() -> NodeSpec {
     NodeSpec {
         parse_dom: vec![DomParseRule::tag("ul")],
-        to_dom: Some(|_| DomOutputSpec::element("ul", vec![DomOutputSpec::Hole])),
+        to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("ul", vec![DomOutputSpec::Hole])))),
         ..Default::default()
     }
 }
@@ -47,7 +47,7 @@ pub fn list_item() -> NodeSpec {
     NodeSpec {
         defining: true,
         parse_dom: vec![DomParseRule::tag("li")],
-        to_dom: Some(|_| DomOutputSpec::element("li", vec![DomOutputSpec::Hole])),
+        to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("li", vec![DomOutputSpec::Hole])))),
         ..Default::default()
     }
 }

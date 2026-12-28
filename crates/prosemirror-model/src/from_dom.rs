@@ -4,7 +4,7 @@ use std::ops::Range;
 use serde_json::Value;
 
 use crate::{
-    ContentMatch, DomElement, DomNode, Fragment, Mark, ModelError, Node, NodeType,
+    Callback, ContentMatch, DomElement, DomNode, Fragment, Mark, ModelError, Node, NodeType,
     ResolvedPos, Schema, Slice,
 };
 
@@ -28,8 +28,8 @@ pub enum ParseAttrs {
     Reject,
 }
 
-pub type ParseContent = fn(&DomElement, &Schema) -> Fragment;
-pub type ContentElementPath = fn(&DomElement) -> Option<Vec<usize>>;
+pub type ParseContent = Callback<dyn Fn(&DomElement, &Schema) -> Fragment + Send + Sync>;
+pub type ContentElementPath = Callback<dyn Fn(&DomElement) -> Option<Vec<usize>> + Send + Sync>;
 
 #[derive(Clone, Debug)]
 pub struct DomParseRule {
@@ -43,9 +43,9 @@ pub struct DomParseRule {
     pub close_parent: bool,
     pub skip: bool,
     pub attrs: Option<Value>,
-    pub get_tag_attrs: Option<fn(&DomElement) -> ParseAttrs>,
-    pub get_style_attrs: Option<fn(&str) -> ParseAttrs>,
-    pub clear_mark: Option<fn(&Mark) -> bool>,
+    pub get_tag_attrs: Option<Callback<dyn Fn(&DomElement) -> ParseAttrs + Send + Sync>>,
+    pub get_style_attrs: Option<Callback<dyn Fn(&str) -> ParseAttrs + Send + Sync>>,
+    pub clear_mark: Option<Callback<dyn Fn(&Mark) -> bool + Send + Sync>>,
     pub content_element: Option<String>,
     pub content_element_path: Option<ContentElementPath>,
     pub get_content: Option<ParseContent>,
@@ -485,7 +485,7 @@ impl<'a, 'b> ParseContext<'a, 'b> {
                 continue;
             }
             let mut rule = rule.clone();
-            if let Some(get_attrs) = rule.get_tag_attrs {
+            if let Some(ref get_attrs) = rule.get_tag_attrs {
                 match get_attrs(element) {
                     ParseAttrs::Reject => continue,
                     ParseAttrs::Accept(attrs) => rule.attrs = attrs,
@@ -510,7 +510,7 @@ impl<'a, 'b> ParseContext<'a, 'b> {
                 if name != property || exact.is_some_and(|exact| exact != value) || !self.rule_context(rule) {
                     continue;
                 }
-                let attrs = if let Some(parse) = rule.get_style_attrs {
+                let attrs = if let Some(ref parse) = rule.get_style_attrs {
                     match parse(value) {
                         ParseAttrs::Reject => continue,
                         ParseAttrs::Accept(attrs) => attrs,
@@ -521,7 +521,7 @@ impl<'a, 'b> ParseContext<'a, 'b> {
                 if rule.ignore {
                     return Ok(None);
                 }
-                if let Some(clear) = rule.clear_mark {
+                if let Some(ref clear) = rule.clear_mark {
                     marks.retain(|mark| !clear(mark));
                 } else if let Some(name) = rule.mark.as_deref() {
                     marks.push(self.create_mark(name, attrs)?);

@@ -27,42 +27,42 @@ fn schema() -> Schema {
     let nodes = base.node_types().map(|kind| {
         let mut spec = kind.spec.clone();
         let (rules, to_dom): (Vec<Rule>, Option<NodeToDom>) = match kind.name.as_str() {
-            "paragraph" => (vec![Rule::tag("p")], Some(|_| content("p"))),
-            "blockquote" => (vec![Rule::tag("blockquote")], Some(|_| content("blockquote"))),
-            "horizontal_rule" => (vec![Rule::tag("hr")], Some(|_| Output::element("hr", Vec::new()))),
+            "paragraph" => (vec![Rule::tag("p")], Some(prosemirror_model::Callback(std::sync::Arc::new(|_| content("p"))))),
+            "blockquote" => (vec![Rule::tag("blockquote")], Some(prosemirror_model::Callback(std::sync::Arc::new(|_| content("blockquote"))))),
+            "horizontal_rule" => (vec![Rule::tag("hr")], Some(prosemirror_model::Callback(std::sync::Arc::new(|_| Output::element("hr", Vec::new()))))),
             "heading" => {
                 let rules = (1..=6).map(|level| Rule {
                     attrs: Some(json!({"level":level})),
                     ..Rule::tag(format!("h{level}"))
                 }).collect();
-                (rules, Some(|node| content(&format!("h{}", node.attrs().unwrap()["level"]))))
+                (rules, Some(prosemirror_model::Callback(std::sync::Arc::new(|node| content(&format!("h{}", node.attrs().unwrap()["level"]))))))
             }
             "code_block" => {
                 spec.code = true;
                 (
                     vec![Rule { preserve_whitespace: Some(Whitespace::Full), ..Rule::tag("pre") }],
-                    Some(|_| Output::element("pre", vec![content("code")])),
+                    Some(prosemirror_model::Callback(std::sync::Arc::new(|_| Output::element("pre", vec![content("code")])))),
                 )
             }
             "image" => (
                 vec![Rule {
-                    get_tag_attrs: Some(|el| ParseAttrs::Accept(Some(json!({
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|el| ParseAttrs::Accept(Some(json!({
                         "src":el.attr("src"), "alt":el.attr("alt"), "title":el.attr("title"),
-                    })))),
+                    })))))),
                     ..Rule::tag("img[src]")
                 }],
-                Some(|node| Output::element_with_attrs("img", attrs_to_dom(node.attrs(), &["src", "alt", "title"]), Vec::new())),
+                Some(prosemirror_model::Callback(std::sync::Arc::new(|node| Output::element_with_attrs("img", attrs_to_dom(node.attrs(), &["src", "alt", "title"]), Vec::new())))),
             ),
-            "hard_break" => (vec![Rule::tag("br")], Some(|_| Output::element("br", Vec::new()))),
-            "bullet_list" => (vec![Rule::tag("ul")], Some(|_| content("ul"))),
+            "hard_break" => (vec![Rule::tag("br")], Some(prosemirror_model::Callback(std::sync::Arc::new(|_| Output::element("br", Vec::new()))))),
+            "bullet_list" => (vec![Rule::tag("ul")], Some(prosemirror_model::Callback(std::sync::Arc::new(|_| content("ul"))))),
             "ordered_list" => (
                 vec![Rule {
-                    get_tag_attrs: Some(|el| ParseAttrs::Accept(Some(json!({
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|el| ParseAttrs::Accept(Some(json!({
                         "order":el.attr("start").and_then(|start| start.parse::<i64>().ok()).unwrap_or(1),
-                    })))),
+                    })))))),
                     ..Rule::tag("ol")
                 }],
-                Some(|node| {
+                Some(prosemirror_model::Callback(std::sync::Arc::new(|node| {
                     let order = &node.attrs().unwrap()["order"];
                     let attrs = if order.as_i64() == Some(1) {
                         Vec::new()
@@ -70,9 +70,9 @@ fn schema() -> Schema {
                         vec![DomAttribute::new("start", order.to_string())]
                     };
                     Output::element_with_attrs("ol", attrs, vec![Output::Hole])
-                }),
+                }))),
             ),
-            "list_item" => (vec![Rule::tag("li")], Some(|_| content("li"))),
+            "list_item" => (vec![Rule::tag("li")], Some(prosemirror_model::Callback(std::sync::Arc::new(|_| content("li"))))),
             _ => (Vec::new(), None),
         };
         spec.parse_dom = rules;
@@ -84,42 +84,42 @@ fn schema() -> Schema {
         let (rules, to_dom): (Vec<Rule>, Option<MarkToDom>) = match kind.name.as_str() {
             "link" => (
                 vec![Rule {
-                    get_tag_attrs: Some(|el| ParseAttrs::Accept(Some(json!({
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|el| ParseAttrs::Accept(Some(json!({
                         "href":el.attr("href"), "title":el.attr("title"),
-                    })))),
+                    })))))),
                     ..Rule::tag("a[href]")
                 }],
-                Some(|mark, _| Output::element_with_attrs("a", attrs_to_dom(mark.attrs.as_ref(), &["href", "title"]), vec![Output::Hole])),
+                Some(prosemirror_model::Callback(std::sync::Arc::new(|mark, _| Output::element_with_attrs("a", attrs_to_dom(mark.attrs.as_ref(), &["href", "title"]), vec![Output::Hole])))),
             ),
             "em" => (
                 vec![Rule::tag("i"), Rule::tag("em"), Rule::style("font-style=italic"), Rule {
-                    clear_mark: Some(|mark| mark.type_name == "em"),
+                    clear_mark: Some(prosemirror_model::Callback(std::sync::Arc::new(|mark| mark.type_name == "em"))),
                     ..Rule::style("font-style=normal")
                 }],
-                Some(|_, _| content("em")),
+                Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| content("em")))),
             ),
             "strong" => (
                 vec![Rule::tag("strong"), Rule {
-                    get_tag_attrs: Some(|el| {
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|el| {
                         if el.style("font-weight") == Some("normal") { ParseAttrs::Reject } else { ParseAttrs::Accept(None) }
-                    }),
+                    }))),
                     ..Rule::tag("b")
                 }, Rule {
-                    clear_mark: Some(|mark| mark.type_name == "strong"),
+                    clear_mark: Some(prosemirror_model::Callback(std::sync::Arc::new(|mark| mark.type_name == "strong"))),
                     ..Rule::style("font-weight=400")
                 }, Rule {
-                    get_style_attrs: Some(|value| {
+                    get_style_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|value| {
                         if matches!(value, "bold" | "bolder") || value.parse::<u32>().is_ok_and(|value| value >= 500) {
                             ParseAttrs::Accept(None)
                         } else {
                             ParseAttrs::Reject
                         }
-                    }),
+                    }))),
                     ..Rule::style("font-weight")
                 }],
-                Some(|_, _| content("strong")),
+                Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| content("strong")))),
             ),
-            "code" => (vec![Rule::tag("code")], Some(|_, _| content("code"))),
+            "code" => (vec![Rule::tag("code")], Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| content("code"))))),
             _ => (Vec::new(), None),
         };
         spec.parse_dom = rules;
@@ -291,9 +291,9 @@ fn can_parse_marks_on_block_nodes() {
         nodes.iter_mut().find(|(name, _)| name == "doc").unwrap().1.marks = Some("comment".to_owned());
         marks.push(("comment".to_owned(), MarkSpec {
             parse_dom: vec![Rule::tag("div.comment")],
-            to_dom: Some(|_, _| Output::element_with_attrs(
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| Output::element_with_attrs(
                 "div", vec![DomAttribute::new("class", "comment")], vec![Output::Hole],
-            )),
+            )))),
             ..MarkSpec::default()
         }));
     });
@@ -316,15 +316,15 @@ fn parses_unique_non_exclusive_same_typed_marks() {
         attributes: [("id".to_owned(), AttributeSpec::with_default(Value::Null))].into(),
         excludes: Some(String::new()),
         parse_dom: vec![Rule {
-            get_tag_attrs: Some(|el| ParseAttrs::Accept(Some(json!({
+            get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|el| ParseAttrs::Accept(Some(json!({
                 "id":el.attr("data-id").and_then(|value| value.parse::<i64>().ok()),
-            })))),
+            })))))),
             ..Rule::tag("span.comment")
         }],
-        to_dom: Some(|mark, _| Output::element_with_attrs("span", vec![
+        to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|mark, _| Output::element_with_attrs("span", vec![
             DomAttribute::new("class", "comment"),
             DomAttribute::new("data-id", mark.attrs.as_ref().unwrap()["id"].to_string()),
-        ], vec![Output::Hole])),
+        ], vec![Output::Hole])))),
         ..MarkSpec::default()
     })));
     let dom = DomNode::Fragment(vec![el("p", vec![with_attrs("span", &[("class","comment"),("data-id","1")], vec![
@@ -338,7 +338,7 @@ fn parses_unique_non_exclusive_same_typed_marks() {
 fn serializes_non_spanning_marks_correctly() {
     let schema = custom_schema(None, |_, marks| marks.push(("test".to_owned(), MarkSpec {
         parse_dom: vec![Rule::tag("test")],
-        to_dom: Some(|_, _| content("test")),
+        to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| content("test")))),
         spanning: false,
         ..MarkSpec::default()
     })));
@@ -361,12 +361,12 @@ fn serializes_an_element_and_an_attribute_with_xml_namespace() {
         ("text".to_owned(), NodeSpec::default()),
         ("svg".to_owned(), NodeSpec {
             parse_dom: vec![Rule::tag("svg").with_namespace(SVG)],
-            to_dom: Some(|_| Output::element(
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| Output::element(
                 format!("{SVG} svg"),
                 vec![Output::element_with_attrs("use", vec![DomAttribute {
                     name: "href".to_owned(), value: "#svg-id".to_owned(), namespace: Some(XLINK.to_owned()),
                 }], Vec::new())],
-            )),
+            )))),
             ..NodeSpec::default()
         }),
     ], Vec::new());
@@ -425,7 +425,7 @@ fn can_temporarily_shadow_a_mark_with_another_configuration_of_same_type() {
         marks.push(("color".to_owned(), MarkSpec {
             attributes: [("color".to_owned(), AttributeSpec::required())].into(),
             parse_dom: vec![Rule {
-                get_style_attrs: Some(|value| ParseAttrs::Accept(Some(json!({"color":value})))),
+                get_style_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|value| ParseAttrs::Accept(Some(json!({"color":value})))))),
                 ..Rule::style("color")
             }],
             ..MarkSpec::default()
@@ -792,9 +792,9 @@ fn serializer_does_not_split_other_marks_for_omitted_marks() {
 fn serializer_can_render_marks_with_complex_structure() {
     let schema = schema();
     let mut serializer = DomSerializer::from_schema(&schema);
-    serializer.marks.insert("em".to_owned(), |_, _| Output::element("em", vec![
+    serializer.marks.insert("em".to_owned(), prosemirror_model::Callback(std::sync::Arc::new(|_, _| Output::element("em", vec![
         Output::element_with_attrs("i", vec![DomAttribute::new("data-emphasis", "true")], vec![Output::Hole]),
-    ]));
+    ]))));
     let strong = json!({"type":"strong"});
     let em = json!({"type":"em"});
     let code = json!({"type":"code"});
@@ -813,10 +813,10 @@ fn serializer_can_render_marks_with_complex_structure() {
 fn serializer_does_not_interpret_document_attributes_as_dom_specs() {
     let schema = schema();
     let mut serializer = DomSerializer::from_schema(&schema);
-    serializer.nodes.insert("image".to_owned(), |node| {
+    serializer.nodes.insert("image".to_owned(), prosemirror_model::Callback(std::sync::Arc::new(|node| {
         let text = node.attrs().unwrap()["alt"].to_string();
         Output::element("span", vec![Output::element("img", Vec::new()), Output::Text(text)])
-    });
+    })));
     let model = schema.node_type("image").unwrap()
         .create(Some(json!({"src": "x.png", "alt": "foo"})), None, None)
         .with_attrs(Some(json!({"src": "x.png", "alt": ["aside", {"class":"unexpected"}]})));

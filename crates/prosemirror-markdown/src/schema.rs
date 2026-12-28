@@ -14,21 +14,21 @@ pub fn schema() -> &'static Schema {
             }
             match name.as_str() {
                 "blockquote" => spec.defining = false,
-                "horizontal_rule" => spec.to_dom = Some(|_| DomOutputSpec::element(
+                "horizontal_rule" => spec.to_dom = Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element(
                     "div", vec![DomOutputSpec::element("hr", Vec::new())],
-                )),
+                )))),
                 "heading" => spec.content = Some("(text | image)*".to_owned()),
                 "code_block" => {
                     spec.attrs.insert("params".to_owned(), AttributeSpec::with_default(json!("")));
-                    spec.parse_dom[0].get_tag_attrs = Some(|node| {
+                    spec.parse_dom[0].get_tag_attrs = Some(prosemirror_model::Callback(std::sync::Arc::new(|node| {
                         ParseAttrs::Accept(Some(json!({"params": node.attr("data-params").unwrap_or_default()})))
-                    });
-                    spec.to_dom = Some(|node| {
+                    })));
+                    spec.to_dom = Some(prosemirror_model::Callback(std::sync::Arc::new(|node| {
                         let attributes = text_attr(node, "params").filter(|value| !value.is_empty())
                             .map(|params| DomAttribute::new("data-params", params))
                             .into_iter().collect();
                         DomOutputSpec::element_with_attrs("pre", attributes, vec![container("code")])
-                    });
+                    })));
                 }
                 _ => (),
             }
@@ -41,13 +41,13 @@ pub fn schema() -> &'static Schema {
                     ("tight".to_owned(), AttributeSpec::with_default(json!(false))),
                 ].into(),
                 parse_dom: vec![DomParseRule {
-                    get_tag_attrs: Some(|el| ParseAttrs::Accept(Some(json!({
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|el| ParseAttrs::Accept(Some(json!({
                         "order": el.attr("start").map_or_else(|| json!(1), parse_number),
                         "tight": el.attr("data-tight").is_some(),
-                    })))),
+                    })))))),
                     ..DomParseRule::tag("ol")
                 }],
-                to_dom: Some(|node| {
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|node| {
                     let mut attrs = Vec::new();
                     if let Some(start) = node.attrs().and_then(|attrs| attrs.get("order")) {
                         if start.as_f64() != Some(1.0) {
@@ -56,25 +56,25 @@ pub fn schema() -> &'static Schema {
                     }
                     attrs.extend(tight_attribute(node));
                     DomOutputSpec::element_with_attrs("ol", attrs, vec![DomOutputSpec::Hole])
-                }),
+                }))),
                 ..list_spec()
             }),
             ("bullet_list".to_owned(), NodeSpec {
                 attrs: [("tight".to_owned(), AttributeSpec::with_default(json!(false)))].into(),
                 parse_dom: vec![DomParseRule {
-                    get_tag_attrs: Some(|el| ParseAttrs::Accept(Some(json!({"tight": el.attr("data-tight").is_some()})))),
+                    get_tag_attrs: Some(prosemirror_model::Callback(std::sync::Arc::new(|el| ParseAttrs::Accept(Some(json!({"tight": el.attr("data-tight").is_some()})))))),
                     ..DomParseRule::tag("ul")
                 }],
-                to_dom: Some(|node| DomOutputSpec::element_with_attrs(
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|node| DomOutputSpec::element_with_attrs(
                     "ul", tight_attribute(node).into_iter().collect(), vec![DomOutputSpec::Hole],
-                )),
+                )))),
                 ..list_spec()
             }),
             ("list_item".to_owned(), NodeSpec {
                 content: Some("block+".to_owned()),
                 defining: true,
                 parse_dom: vec![DomParseRule::tag("li")],
-                to_dom: Some(|_| container("li")),
+                to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| container("li")))),
                 ..NodeSpec::default()
             }),
         ]);
@@ -87,11 +87,11 @@ pub fn schema() -> &'static Schema {
                 attr.validate = None;
             }
             match name.as_str() {
-                "em" => spec.to_dom = Some(|_, _| DomOutputSpec::element("em", Vec::new())),
-                "strong" => spec.to_dom = Some(|_, _| DomOutputSpec::element("strong", Vec::new())),
+                "em" => spec.to_dom = Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| DomOutputSpec::element("em", Vec::new())))),
+                "strong" => spec.to_dom = Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| DomOutputSpec::element("strong", Vec::new())))),
                 "code" => {
                     spec.code = true;
-                    spec.to_dom = Some(|_, _| DomOutputSpec::element("code", Vec::new()));
+                    spec.to_dom = Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| DomOutputSpec::element("code", Vec::new()))));
                 }
                 _ => (),
             }

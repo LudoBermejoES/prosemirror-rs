@@ -1180,7 +1180,7 @@ impl Renderer<'_> {
             write_text(&text, &node)?;
             (text, None)
         } else {
-            let to_dom = node_type.and_then(|kind| kind.spec.to_dom)
+            let to_dom = node_type.and_then(|kind| kind.spec.to_dom.clone())
                 .ok_or_else(|| error(&format!("No DOM serializer for {}", node.type_name())))?;
             self.render_spec(to_dom(&node))?
         };
@@ -1224,7 +1224,7 @@ impl Renderer<'_> {
         let (dom, content_dom) = if let Some(custom) = &custom {
             (custom.dom.clone(), custom.content_dom.clone())
         } else {
-            let to_dom = self.state.schema.mark_type(&mark.type_name).and_then(|kind| kind.spec.to_dom)
+            let to_dom = self.state.schema.mark_type(&mark.type_name).and_then(|kind| kind.spec.to_dom.clone())
                 .ok_or_else(|| error(&format!("No DOM serializer for mark {}", mark.type_name)))?;
             self.render_spec(to_dom(&mark, inline))?
         };

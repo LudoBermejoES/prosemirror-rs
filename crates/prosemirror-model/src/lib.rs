@@ -1,4 +1,5 @@
 mod compare_deep;
+pub mod callback;
 pub mod content;
 mod diff;
 pub mod dom;
@@ -14,6 +15,7 @@ pub mod slice;
 pub mod table_map;
 mod to_dom;
 
+pub use callback::Callback;
 pub use error::ModelError;
 pub use from_dom::{
     DomParseOptions, DomParseRule, DomParser, DomPosition, DomRuleKind, DomSelectorResolver,

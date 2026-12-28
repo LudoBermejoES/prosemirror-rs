@@ -180,15 +180,15 @@ fn table_schema() -> Schema {
     Schema::new(vec![
         ("td".into(), NodeSpec {
             content: Some("text*".into()), parse_dom: vec![DomParseRule::tag("td")],
-            to_dom: Some(|_| DomOutputSpec::element("td", vec![DomOutputSpec::Hole])), ..Default::default()
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("td", vec![DomOutputSpec::Hole])))), ..Default::default()
         }),
         ("tr".into(), NodeSpec {
             content: Some("td+".into()), parse_dom: vec![DomParseRule::tag("tr")],
-            to_dom: Some(|_| DomOutputSpec::element("tr", vec![DomOutputSpec::Hole])), ..Default::default()
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("tr", vec![DomOutputSpec::Hole])))), ..Default::default()
         }),
         ("table".into(), NodeSpec {
             content: Some("tr+".into()), parse_dom: vec![DomParseRule::tag("table")],
-            to_dom: Some(|_| DomOutputSpec::element("table", vec![DomOutputSpec::element("tbody", vec![DomOutputSpec::Hole])])),
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("table", vec![DomOutputSpec::element("tbody", vec![DomOutputSpec::Hole])])))),
             ..Default::default()
         }),
         ("doc".into(), NodeSpec {content: Some("table+".into()), ..Default::default()}),

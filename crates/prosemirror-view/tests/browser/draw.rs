@@ -239,9 +239,9 @@ fn preserves_unedited_marked_blocks() {
         ("text".to_owned(), NodeSpec { group: Some("inline".to_owned()), ..Default::default() }),
         ("paragraph".to_owned(), test_schema().node_type("paragraph").unwrap().spec.clone()),
     ], vec![("m".to_owned(), MarkSpec {
-        to_dom: Some(|_, _| DomOutputSpec::element_with_attrs(
+        to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_, _| DomOutputSpec::element_with_attrs(
             "div", vec![DomAttribute::new("class", "m")], vec![DomOutputSpec::Hole],
-        )),
+        )))),
         ..Default::default()
     })]);
     let mark = schema.mark_type("m").unwrap().create(None);

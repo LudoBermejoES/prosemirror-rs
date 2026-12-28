@@ -560,7 +560,7 @@ fn thing_schema() -> Schema {
         ("thing".into(), NodeSpec {
             content: Some("text*".into()),
             inline: true,
-            to_dom: Some(|_| DomOutputSpec::element("strong", vec![DomOutputSpec::Hole])),
+            to_dom: Some(prosemirror_model::Callback(std::sync::Arc::new(|_| DomOutputSpec::element("strong", vec![DomOutputSpec::Hole])))),
             ..Default::default()
         }),
     ], vec![])

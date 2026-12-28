@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{DomAttribute, DomElement, DomNode, Fragment, Mark, ModelError, Node, Schema};
+use crate::{Callback, DomAttribute, DomElement, DomNode, Fragment, Mark, ModelError, Node, Schema};
 
 /// An owned DOM output description. A content hole is represented explicitly
 /// so that document attributes cannot be interpreted as executable markup.
@@ -38,8 +38,8 @@ pub struct RenderedDom {
     pub content_path: Option<Vec<usize>>,
 }
 
-pub type NodeToDom = fn(&Node) -> DomOutputSpec;
-pub type MarkToDom = fn(&Mark, bool) -> DomOutputSpec;
+pub type NodeToDom = Callback<dyn Fn(&Node) -> DomOutputSpec + Send + Sync>;
+pub type MarkToDom = Callback<dyn Fn(&Mark, bool) -> DomOutputSpec + Send + Sync>;
 
 #[derive(Clone, Debug, Default)]
 pub struct DomSerializer {
@@ -54,8 +54,8 @@ impl DomSerializer {
 
     pub fn from_schema(schema: &Schema) -> Self {
         Self::new(
-            schema.node_types().filter_map(|kind| kind.spec.to_dom.map(|serialize| (kind.name.clone(), serialize))).collect(),
-            schema.mark_types().filter_map(|kind| kind.spec.to_dom.map(|serialize| (kind.name.clone(), serialize))).collect(),
+            schema.node_types().filter_map(|kind| kind.spec.to_dom.clone().map(|serialize| (kind.name.clone(), serialize))).collect(),
+            schema.mark_types().filter_map(|kind| kind.spec.to_dom.clone().map(|serialize| (kind.name.clone(), serialize))).collect(),
         )
     }
 
