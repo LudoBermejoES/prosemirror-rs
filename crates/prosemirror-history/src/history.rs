@@ -323,9 +323,13 @@ impl Branch {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(default)]
 pub struct HistoryOptions {
     pub depth: usize,
     pub new_group_delay: u64,
+    /// Undoing or redoing keeps the selection of that moment for the way back, as
+    /// prosemirror-history did up to 1.5.1, instead of one near the change.
+    pub keep_selection: bool,
 }
 
 impl Default for HistoryOptions {
@@ -333,6 +337,7 @@ impl Default for HistoryOptions {
         Self {
             depth: 100,
             new_group_delay: 500,
+            keep_selection: false,
         }
     }
 }
@@ -690,7 +695,11 @@ fn history_transaction(state: &EditorState, redo: bool, scroll: bool) -> Option<
     };
     let popped = branch.pop_event(state, preserve_items)?;
     let mut tr = popped.transaction;
-    let bookmark = selection_from_changes(state, &tr).bookmark();
+    let bookmark = if options.keep_selection {
+        state.selection.bookmark()
+    } else {
+        selection_from_changes(state, &tr).bookmark()
+    };
     let mut opposite = opposite.clone();
     opposite.add_transform(&tr.transform, Some(bookmark), options, preserve_items);
     let selection = popped.selection.resolve(tr.doc());

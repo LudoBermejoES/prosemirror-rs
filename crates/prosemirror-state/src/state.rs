@@ -21,6 +21,8 @@ pub struct EditorState {
     pub plugin_states: HashMap<String, Value>,
     typed_plugin_states: HashMap<String, Arc<StoredTypedState>>,
     pub scroll_to_selection: usize,
+    /// The transaction that `tr` goes on with.
+    chained: Option<Arc<Transaction>>,
 }
 
 #[derive(Clone)]
@@ -74,6 +76,7 @@ impl EditorState {
             plugin_states: HashMap::new(),
             typed_plugin_states: HashMap::new(),
             scroll_to_selection: 0,
+            chained: None,
         };
         for plugin in &state.plugins {
             let name = &plugin.key.name;
@@ -104,7 +107,22 @@ impl EditorState {
         Ok(state)
     }
 
+    /// The state as `tr`, a transaction of this state, has left it so far. Its own `tr` goes on
+    /// with that transaction, so commands run on it can be chained.
+    pub fn chained(&self, tr: &Transaction) -> Self {
+        Self {
+            doc: tr.doc().clone(),
+            selection: tr.selection(),
+            stored_marks: tr.stored_marks.clone(),
+            chained: Some(Arc::new(tr.clone())),
+            ..self.clone()
+        }
+    }
+
     pub fn tr(&self) -> Transaction {
+        if let Some(tr) = &self.chained {
+            return tr.as_ref().clone();
+        }
         let mut tr = Transaction::new(self.doc.clone(), self.selection.clone());
         tr.stored_marks = self.stored_marks.clone();
         tr
@@ -193,6 +211,7 @@ impl EditorState {
             plugin_states: HashMap::new(),
             typed_plugin_states: HashMap::new(),
             scroll_to_selection: self.scroll_to_selection + tr.scrolled_into_view() as usize,
+            chained: None,
         };
         for plugin in &self.plugins {
             if let Some(field) = &plugin.field {
@@ -237,6 +256,7 @@ impl EditorState {
             plugins,
             plugin_states: HashMap::new(),
             typed_plugin_states: HashMap::new(),
+            chained: None,
             ..self.clone()
         };
         for plugin in &state.plugins {

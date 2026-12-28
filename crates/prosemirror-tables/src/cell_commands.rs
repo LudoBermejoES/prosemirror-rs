@@ -7,7 +7,7 @@ use prosemirror_state::{EditorState, Selection, Transaction};
 use serde_json::{json, Value};
 
 use crate::commands::{
-    cell_around, cell_attrs as attrs, get_span as span, role, selected_rect, Dispatch, TableRect,
+    cell_around, cell_attrs as attrs, get_span as span, is_in_table, role, selected_rect, Dispatch, TableRect,
 };
 use crate::{table_node_types, Rect, TableMap, TableRole};
 
@@ -19,13 +19,7 @@ fn set_markup(tr: &mut Transaction, pos: usize, kind: Option<&NodeType>, attrs: 
     (tr.steps().len() > before).then_some(())
 }
 
-fn in_table(state: &EditorState) -> bool {
-    state.doc.resolve(state.selection.head(&state.doc)).is_ok_and(|head| {
-        (1..=head.depth).rev().any(|depth| role(head.node(depth)) == Some("row"))
-    })
-}
-
-fn selection_cell(state: &EditorState) -> Option<ResolvedPos> {
+pub(crate) fn selection_cell(state: &EditorState) -> Option<ResolvedPos> {
     if let Selection::Cell(selection) = &state.selection {
         return state.doc.resolve(selection.anchor.max(selection.head)).ok();
     }
@@ -236,7 +230,7 @@ fn split_cell_transaction(
 pub fn set_cell_attr(name: impl Into<String>, value: Value) -> impl Fn(&EditorState, Dispatch<'_>) -> bool {
     let name = name.into();
     move |state: &EditorState, dispatch: Dispatch<'_>| {
-        if !in_table(state) {
+        if !is_in_table(state) {
             return false;
         }
         let Some(cell_pos) = selection_cell(state) else { return false };
@@ -283,7 +277,7 @@ pub fn toggle_header(
     options: ToggleHeaderOptions,
 ) -> impl Fn(&EditorState, Dispatch<'_>) -> bool {
     move |state: &EditorState, dispatch: Dispatch<'_>| {
-        if !in_table(state) {
+        if !is_in_table(state) {
             return false;
         }
         let Some(dispatch) = dispatch else { return true };
@@ -392,7 +386,7 @@ fn next_cell(cell: &ResolvedPos, direction: i32) -> Option<usize> {
 
 pub fn go_to_next_cell(direction: i32) -> impl Fn(&EditorState, Dispatch<'_>) -> bool {
     move |state: &EditorState, dispatch: Dispatch<'_>| {
-        if !in_table(state) {
+        if !is_in_table(state) {
             return false;
         }
         let Some(cell) = selection_cell(state) else { return false };
@@ -519,9 +513,10 @@ fn move_table_transaction(state: &EditorState, options: MoveTableOptions, column
     }
     let updated = convert_array_of_rows_to_table_node(table, &rows).ok()?;
     let mut tr = state.tr();
+    let before = tr.steps().len();
     let from = position.before(depth);
     tr.replace_with(from, from + table.node_size(), Fragment::from_nodes(vec![updated.clone()]));
-    if !tr.doc_changed() {
+    if tr.steps().len() == before {
         return None;
     }
     if options.select {

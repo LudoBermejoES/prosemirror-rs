@@ -21,7 +21,7 @@ pub fn fix_tables(
         result.is_ok()
     };
     if let Some(old) = old_state {
-        if old.doc != state.doc {
+        if !old.doc.ptr_eq(&state.doc) {
             changed_descendants(&old.doc, &state.doc, 0, &mut check);
         }
     } else {
@@ -30,13 +30,14 @@ pub fn fix_tables(
     result
 }
 
+/// By identity, not by value: a step that leaves equal nodes still gets its tables checked.
 fn changed_descendants(
     old: &Node, current: &Node, mut offset: usize, visit: &mut impl FnMut(&Node, usize) -> bool,
 ) {
     let mut previous = 0;
     for (index, child) in current.content().children.iter().enumerate() {
         let limit = old.child_count().min(index + 3);
-        if let Some(found) = (previous..limit).find(|&scan| old.child(scan) == child) {
+        if let Some(found) = (previous..limit).find(|&scan| old.child(scan).ptr_eq(child)) {
             previous = found + 1;
             offset += child.node_size();
             continue;

@@ -195,10 +195,13 @@ impl TableMap {
                 if let Some((width, _)) = widths[(index + j) % self.width] {
                     if original.and_then(|sizes| sizes.get(j)).and_then(Value::as_u64) != Some(width) {
                         let cells = updated.get_or_insert_with(|| {
-                            let mut widths = original.into_iter().flatten().map(|value| value.as_u64().unwrap_or(0)).collect::<Vec<_>>();
-                            widths.resize(colspan, 0);
-                            widths
+                            original.map_or_else(|| vec![0; colspan], |widths| {
+                                widths.iter().map(|value| value.as_u64().unwrap_or(0)).collect()
+                            })
                         });
+                        if cells.len() <= j {
+                            cells.resize(j + 1, 0);
+                        }
                         cells[j] = width;
                     }
                 }

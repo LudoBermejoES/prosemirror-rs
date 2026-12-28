@@ -17,7 +17,7 @@ pub use tablemap::{Axis, Problem, Rect, TableMap, TableMapError};
 pub use fixtables::{fix_tables, FIX_TABLES_KEY};
 pub use commands::{
     add_column, add_column_after, add_column_before, add_row, add_row_after, add_row_before,
-    delete_column, delete_row, remove_column, remove_row, row_is_header, selected_rect, TableEdit,
+    delete_column, delete_row, is_in_table, remove_column, remove_row, row_is_header, selected_rect, TableEdit,
     TableRect,
 };
 pub use cell_commands::{

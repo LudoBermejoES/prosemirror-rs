@@ -61,3 +61,30 @@ fn verify_case(index: usize) {
 }
 
 include!("row_column_cases.in");
+
+#[test]
+fn edits_columns_of_a_table_with_missing_cells() {
+    let mut kinds = nodes();
+    kinds.extend(table_nodes(TableNodesOptions::default()));
+    let schema = Schema::new(kinds, marks());
+    let cell = json!({"type":"table_cell","content":[{"type":"paragraph"}]});
+    let row = |cells: usize| json!({"type":"table_row","content":vec![cell.clone(); cells]});
+    let table = json!({"type":"table","content":[row(3), row(1), row(4)]});
+    // Rows of 3, 1 and 4 cells, and what prosemirror-tables leaves with the third one selected.
+    for (edit, expected) in [
+        (TableEdit::AddColumnBefore, [4, 1, 4]),
+        (TableEdit::DeleteColumns, [2, 1, 4]),
+    ] {
+        let state = EditorState::create(EditorStateConfig {
+            schema: schema.clone(),
+            doc: Some(schema.node_from_json(&json!({"type":"doc","content":[table]})).unwrap()),
+            selection: Some(Selection::cursor(12)),
+            plugins: Vec::new(),
+            stored_marks: None,
+        });
+        let mut made = None;
+        assert!(edit.run(&state, Some(&mut |tr| made = Some(tr))));
+        let rows: Vec<_> = made.unwrap().doc().child(0).content().children.iter().map(|row| row.child_count()).collect();
+        assert_eq!(rows, expected, "{edit:?}");
+    }
+}

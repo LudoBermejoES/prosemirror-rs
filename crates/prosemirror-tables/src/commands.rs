@@ -6,6 +6,7 @@ use prosemirror_model::{Fragment, Node, ResolvedPos};
 use prosemirror_state::{EditorState, Selection, Transaction};
 use serde_json::{json, Map, Value};
 
+use crate::cell_commands::selection_cell;
 use crate::{table_node_types, Rect, TableMap, TableRole};
 
 pub type Dispatch<'a> = Option<&'a mut dyn FnMut(Transaction)>;
@@ -50,17 +51,17 @@ pub fn cell_around(pos: &ResolvedPos) -> Option<ResolvedPos> {
     pos.doc().resolve(pos.before(depth + 1)).ok()
 }
 
+pub fn is_in_table(state: &EditorState) -> bool {
+    state.doc.resolve(state.selection.head(&state.doc)).is_ok_and(|head| {
+        (1..=head.depth).rev().any(|depth| role(head.node(depth)) == Some("row"))
+    })
+}
+
 pub fn selected_rect(state: &EditorState) -> Option<TableRect> {
     if let Selection::Cell(cells) = &state.selection {
         return TableRect::from_cells(&state.doc, cells.anchor, cells.head);
     }
-    let pos = if let Selection::Node { anchor } = state.selection {
-        anchor
-    } else {
-        state.selection.head(&state.doc)
-    };
-    let head = state.doc.resolve(pos).ok()?;
-    let cell = cell_around(&head)?;
+    let cell = selection_cell(state)?;
     TableRect::from_cells(&state.doc, cell.pos, cell.pos)
 }
 
@@ -71,6 +72,10 @@ pub fn row_is_header(map: &TableMap, table: &Node, row: usize) -> bool {
 pub fn column_is_header(map: &TableMap, table: &Node, col: usize) -> bool {
     (0..map.height).all(|row| at_cell(table, map, row, col).is_some_and(|node| role(node) == Some("header_cell")))
 }
+
+/// What a map holds where the table has no cell. Read as a position it is the first row, which
+/// has no `rowspan`: prosemirror-tables edits that row and then goes no further down.
+const MISSING: usize = 0;
 
 pub fn add_column(tr: &mut Transaction, rect: &TableRect, col: usize) -> Option<()> {
     let TableRect { map, table, table_start, .. } = rect;
@@ -92,9 +97,12 @@ pub fn add_column(tr: &mut Transaction, rect: &TableRect, col: usize) -> Option<
             let pos = map.map[index];
             let cell = table.node_at(pos)?;
             let span = map.col_count(pos).ok()?;
-            let attrs = change_colspan(cell, col - span, true);
+            let attrs = change_colspan(cell, col.saturating_sub(span), true);
             let mapped = tr.mapping().map(table_start + pos, 1);
             set_attrs(tr, mapped, attrs);
+            if pos == MISSING {
+                break;
+            }
             row += get_span(cell, "rowspan").max(1);
         } else {
             let kind = ref_col.and_then(|reference| at_cell(table, map, row, reference))
@@ -122,10 +130,13 @@ pub fn remove_column(tr: &mut Transaction, rect: &TableRect, col: usize) -> Opti
         let cell = table.node_at(pos)?;
         let start = tr.mapping().slice(map_from, tr.steps().len()).map(table_start + pos, 1);
         if (col > 0 && map.map[index - 1] == pos) || (col + 1 < map.width && map.map[index + 1] == pos) {
-            let attrs = change_colspan(cell, col - map.col_count(pos).ok()?, false);
+            let attrs = change_colspan(cell, col.saturating_sub(map.col_count(pos).ok()?), false);
             set_attrs(tr, start, attrs);
         } else {
             tr.delete(start, start + cell.node_size());
+        }
+        if pos == MISSING {
+            break;
         }
         row += get_span(cell, "rowspan").max(1);
     }
@@ -250,6 +261,9 @@ impl TableEdit {
     }
 
     pub fn run(self, state: &EditorState, dispatch: Dispatch<'_>) -> bool {
+        if !is_in_table(state) {
+            return false;
+        }
         let Some(rect) = selected_rect(state) else { return false };
         let Some(dispatch) = dispatch else { return true };
         let Some(tr) = self.apply(state.tr(), rect) else { return false };

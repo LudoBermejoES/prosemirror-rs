@@ -338,8 +338,9 @@ pub fn create_paragraph_near(state: &EditorState, dispatch: DispatchFn<'_>) -> b
     let Ok(Some(block)) = kind.create_and_fill(None, None, None) else { return false };
     let side = if from.parent_offset == 0 && to.index(to.depth) < to.parent().child_count() { from.pos } else { to.pos };
     let mut tr = state.tr();
+    let before = tr.steps().len();
     tr.insert(side, Fragment::from_nodes(vec![block]));
-    if tr.doc_changed() {
+    if tr.steps().len() > before {
         tr.set_selection(Selection::cursor(side + 1));
     }
     dispatch_scrolled(tr, dispatch)
@@ -359,8 +360,9 @@ fn lift_selection(state: &EditorState, selection: &Selection, min_depth: usize) 
         return None;
     }
     let mut tr = state.tr();
+    let before = tr.steps().len();
     tr.apply_transform(|transform| { transform.lift(&range, target); });
-    tr.doc_changed().then_some(tr)
+    (tr.steps().len() > before).then_some(tr)
 }
 
 pub fn lift_empty_block(state: &EditorState, dispatch: DispatchFn<'_>) -> bool {
@@ -465,15 +467,17 @@ fn delete_barrier(state: &EditorState, cut: &ResolvedPos, dir: i32) -> Option<Tr
     if !isolated && before_type.compatible_content(after_type) {
         if before.content().size() == 0 && parent.can_replace(cut_index - 1, cut_index, &Fragment::empty()) {
             let mut tr = state.tr();
+            let steps = tr.steps().len();
             tr.delete(cut.pos - before.node_size(), cut.pos);
-            if tr.doc_changed() {
+            if tr.steps().len() > steps {
                 return Some(tr);
             }
         }
         if can_delete_after && (after.is_textblock() || can_join(&state.doc, cut.pos)) {
             let mut tr = state.tr();
+            let steps = tr.steps().len();
             tr.apply_transform(|transform| { transform.join(cut.pos, 1); });
-            if tr.doc_changed() {
+            if tr.steps().len() > steps {
                 return Some(tr);
             }
         }
@@ -568,11 +572,15 @@ pub fn set_block_type(type_name: &str, attrs: Option<Value>) -> impl for<'a> Fn(
         if !state.schema.node_type(type_name).is_some_and(NodeType::is_textblock) {
             return false;
         }
-        let from = state.selection.from();
-        let to = state.selection.to(&state.doc);
+        let Ok(ranges) = state.selection.ranges(&state.doc) else { return false };
         let mut tr = state.tr();
-        tr.apply_transform(|transform| { transform.set_block_type(from, to, type_name, attrs.clone()); });
-        tr.doc_changed() && dispatch_scrolled(tr, dispatch)
+        let before = tr.steps().len();
+        for range in ranges {
+            tr.apply_transform(|transform| {
+                transform.set_block_type(range.from.pos, range.to.pos, type_name, attrs.clone());
+            });
+        }
+        tr.steps().len() > before && dispatch_scrolled(tr, dispatch)
     }
 }
 

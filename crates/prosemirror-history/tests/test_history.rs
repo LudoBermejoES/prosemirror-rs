@@ -631,3 +631,34 @@ fn legacy_history_json_still_has_undoable_steps() {
     undo_once(&mut state);
     assert_eq!(state.doc, doc!(p!()).node);
 }
+
+#[test]
+fn undo_goes_on_with_the_transaction_of_a_chained_state() {
+    let mut state = default_state();
+    type_text(&mut state, "a");
+    close(&mut state);
+    let mut tr = state.tr();
+    tr.insert_text_at_selection("b");
+    let mut chained = None;
+    assert!(undo(&state.chained(&tr), |tr| chained = Some(tr)));
+    let chained = chained.unwrap();
+    assert_eq!(chained.steps().len(), 2);
+    state = state.apply(&chained);
+    // Both steps of the transaction are one event, which the redo takes back.
+    assert_eq!((undo_depth(&state), redo_depth(&state)), (0, 1));
+    assert!(redo(&state.clone(), |tr| state = state.apply(&tr)));
+    assert_eq!(state.doc, doc!(p!("a")).node);
+}
+
+#[test]
+fn redoing_restores_the_selection_from_before_the_undo_when_asked_to() {
+    for (keep_selection, expected) in [(true, 5), (false, 2)] {
+        let options = HistoryOptions { keep_selection, ..HistoryOptions::default() };
+        let mut state = state(Some(doc!(p!("abcd")).node), options, vec![]);
+        type_text(&mut state, "[");
+        edit(&mut state, |tr| { tr.set_selection(Selection::cursor(5)); });
+        undo_once(&mut state);
+        redo_once(&mut state);
+        assert_eq!(state.selection.head(&state.doc), expected);
+    }
+}
