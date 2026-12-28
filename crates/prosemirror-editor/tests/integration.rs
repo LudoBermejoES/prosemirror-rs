@@ -381,6 +381,48 @@ fn reports_focus_candidate_geometry_scrolling_and_clipboard_to_the_host() {
     assert_eq!(editor.host().layout_updates, layouts);
 }
 
+#[test]
+fn asks_the_plugins_about_composed_text() {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&seen);
+    let handler = PluginProps {
+        handle_text_input: Some(Rc::new(move |state, from, to, text| {
+            log.borrow_mut().push((from, to, text.to_owned()));
+            match text {
+                "é" => {
+                    let mut tr = state.tr();
+                    tr.insert_text("e", from, to);
+                    EventAction::Dispatch(Box::new(tr))
+                }
+                "ñ" => EventAction::Prevent,
+                _ => EventAction::Continue,
+            }
+        })),
+        ..PluginProps::default()
+    };
+    let plugin = Plugin::new(PluginKey::new("composed"), None).with_text_input(|state, from, to, text, composing| {
+        (composing && text == "ü").then(|| {
+            let mut tr = state.tr();
+            tr.insert_text("u", from, to);
+            tr
+        })
+    });
+    let props = EditorProps { direct: handler, ..EditorProps::default() };
+    let mut editor = editor(state(doc!(p!("abc")).node, vec![plugin]), props);
+    for (text, after) in [("é", "aec"), ("ñ", "abc"), ("ü", "auc"), ("ö", "aöc")] {
+        let mut reset = editor.state().tr();
+        reset.insert_text("abc", 1, 4);
+        editor.dispatch(reset).unwrap();
+        select(&mut editor, Selection::text(2, 3));
+        editor.handle(Event::Composition(CompositionEvent::Start)).unwrap();
+        assert!(editor.handle(Event::Composition(CompositionEvent::Commit(text.into()))).unwrap());
+        assert_eq!(editor.state().doc.text_content(), after, "{text}");
+        assert!(!editor.composing());
+        assert_eq!(editor.host().frame.as_ref().unwrap().composition, None);
+        assert_eq!(seen.borrow_mut().pop(), Some((2, 3, text.to_owned())));
+    }
+}
+
 fn slice_text(slice: &Slice) -> String {
     slice.content.text_between(0, slice.content.size(), Some("\n"), None)
 }

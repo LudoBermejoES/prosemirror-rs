@@ -113,6 +113,7 @@ impl<H: Host> Editor<H> {
     pub fn attributes(&self) -> &Attributes { &self.attributes }
     pub fn has_focus(&self) -> bool { self.focused }
     pub fn composing(&self) -> bool { self.composition.is_some() }
+    pub fn composition(&self) -> Option<&CompositionDisplay> { self.composition.as_ref() }
     pub fn drag_target(&self) -> Option<usize> { self.drag.as_ref()?.over }
     pub fn dragged_slice(&self) -> Option<&Slice> { self.drag.as_ref().map(|drag| &drag.slice) }
 
@@ -554,10 +555,22 @@ impl<H: Host> Editor<H> {
             CompositionEvent::Commit(text) => {
                 let Some(composition) = self.composition.take() else { return self.text_input(&text) };
                 if text.is_empty() { self.render(Some(&self.state.doc.clone()), None); return Ok(true); }
-                let mut tr = self.state.tr();
-                tr.insert_text(&text, composition.from, composition.to).scroll_into_view()
-                    .set_meta("composition", json!(self.composition_id));
-                self.dispatch(tr)?;
+                let (from, to) = (composition.from, composition.to);
+                let action = self.props.providers(&self.state).filter_map(|props| props.handle_text_input.as_ref())
+                    .map(|handle| handle(&self.state, from, to, &text)).find(handled);
+                if action.is_some() {
+                    // A handler need not dispatch, and the composed text has to leave the screen.
+                    self.render(Some(&self.state.doc.clone()), None);
+                    self.run_action(action)?;
+                } else {
+                    let mut tr = self.state.handle_text_input(from, to, &text, true).unwrap_or_else(|| {
+                        let mut tr = self.state.tr();
+                        tr.insert_text(&text, from, to).scroll_into_view();
+                        tr
+                    });
+                    tr.set_meta("composition", json!(self.composition_id));
+                    self.dispatch(tr)?;
+                }
                 if let Some(mut tr) = self.state.handle_composition_end() {
                     tr.set_meta("composition", json!(self.composition_id));
                     self.dispatch(tr)?;
