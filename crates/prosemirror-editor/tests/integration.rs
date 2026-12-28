@@ -446,7 +446,7 @@ fn routes_transformed_paste_and_clears_a_prevented_drag_preview() {
             assert_eq!(slice_text(&slice), "incoming");
             new_text_slice(state, "intermediate")
         })),
-        handle_paste: Some(Rc::new(move |_, slice, plain| {
+        handle_paste: Some(Rc::new(move |_, slice, plain, _| {
             assert!(plain);
             assert_eq!(slice_text(slice), "native");
             direct_paste.borrow_mut().push("paste direct");
@@ -468,7 +468,7 @@ fn routes_transformed_paste_and_clears_a_prevented_drag_preview() {
             assert_eq!(slice_text(&slice), "intermediate");
             new_text_slice(state, "native")
         })),
-        handle_paste: Some(Rc::new(move |state, slice, _| {
+        handle_paste: Some(Rc::new(move |state, slice, _, _| {
             view_paste.borrow_mut().push("paste view");
             let mut tr = state.tr();
             tr.replace_selection(slice.clone());
@@ -494,6 +494,26 @@ fn routes_transformed_paste_and_clears_a_prevented_drag_preview() {
     assert_eq!(editor.state().doc.text_content(), "nativeabc");
     assert_eq!(*calls.borrow(), ["transform direct", "transform view", "drop direct"]);
     assert!(editor.host().frame.as_ref().unwrap().drag.is_none());
+}
+
+#[test]
+fn a_paste_handler_reads_clipboard_data_by_type() {
+    let plugin = PluginProps {
+        handle_paste: Some(Rc::new(|state, _, _, clipboard| {
+            let Some(data) = clipboard.data.get("application/x-code") else { return EventAction::Continue };
+            let mut tr = state.tr();
+            tr.insert_text_at_selection(data);
+            EventAction::transaction(tr)
+        })),
+        ..PluginProps::default()
+    };
+    let props = EditorProps { view_plugins: vec![Rc::new(plugin)], ..EditorProps::default() };
+    let mut editor = editor(state(doc!(p!("")).node, Vec::new()), props);
+    let mut paste = |content| editor.handle(Event::Clipboard(ClipboardEvent::PasteContent { content, plain_text: false })).unwrap();
+    let text = ClipboardContent { plain_text: "text".into(), ..ClipboardContent::default() };
+    assert!(paste(ClipboardContent { data: [("application/x-code".into(), "data".into())].into(), ..text.clone() }));
+    assert!(paste(text));
+    assert_eq!(editor.state().doc.text_content(), "datatext");
 }
 
 #[test]

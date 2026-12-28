@@ -5,7 +5,7 @@ use std::{collections::HashMap, rc::Rc, sync::Arc};
 use prosemirror_model::{Node, Slice};
 use prosemirror_state::{EditorState, PluginKey, Transaction};
 
-use crate::{DecorationGroup, Event, KeyInput, PointerInput};
+use crate::{ClipboardContent, DecorationGroup, Event, KeyInput, PointerInput};
 
 pub type Attributes = HashMap<String, String>;
 pub type EditorAttributes = Rc<dyn Fn(&EditorState) -> Attributes>;
@@ -13,7 +13,8 @@ pub type Decorations = Rc<dyn Fn(&EditorState) -> DecorationGroup>;
 pub type Editable = Rc<dyn Fn(&EditorState) -> bool>;
 pub type KeyHandler = Rc<dyn Fn(&EditorState, &KeyInput) -> EventAction>;
 pub type TextHandler = Rc<dyn Fn(&EditorState, usize, usize, &str) -> EventAction>;
-pub type PasteHandler = Rc<dyn Fn(&EditorState, &Slice, bool) -> EventAction>;
+/// Gets the parsed slice, whether the paste is plain text, and the clipboard it came from.
+pub type PasteHandler = Rc<dyn Fn(&EditorState, &Slice, bool, &ClipboardContent) -> EventAction>;
 pub type DropHandler = Rc<dyn Fn(&EditorState, &Slice, usize, bool) -> EventAction>;
 pub type ClickHandler = Rc<dyn Fn(&EditorState, usize, &PointerInput) -> EventAction>;
 pub type PasteTransform = Rc<dyn Fn(&EditorState, Slice, bool) -> Slice>;

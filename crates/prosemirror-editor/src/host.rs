@@ -5,7 +5,7 @@
 //! host. Display data owns its contents and can outlive the editor update that
 //! produced it.
 
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
 
 use prosemirror_model::{Mark, Node};
 use prosemirror_state::{EditorState, Selection};
@@ -139,6 +139,8 @@ pub struct ClipboardContent {
     pub html: Option<String>,
     /// An opaque, editor-specific representation for rich round trips.
     pub internal: Option<Vec<u8>>,
+    /// Text under any other type, as `clipboardData.getData(type)` gives it.
+    pub data: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

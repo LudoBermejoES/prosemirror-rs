@@ -739,7 +739,7 @@ impl<H: Host> Editor<H> {
                     .map(|slice| self.transform_paste(slice, plain_text));
                 let empty = Slice::empty();
                 let action = self.props.providers(&self.state).filter_map(|props| props.handle_paste.as_ref())
-                    .map(|handle| handle(&self.state, parsed.as_ref().unwrap_or(&empty), plain_text)).find(handled);
+                    .map(|handle| handle(&self.state, parsed.as_ref().unwrap_or(&empty), plain_text, &content)).find(handled);
                 if action.is_some() { return self.run_action(action); }
                 let Some(slice) = parsed else { return Ok(false) };
                 let mut tr = self.state.tr();

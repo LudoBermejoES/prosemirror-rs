@@ -34,7 +34,7 @@ pub(crate) fn serialize_with_schema(slice: &Slice, schema: Option<&Schema>) -> R
         Some(data) => (data.text, html_fragment(data.dom.children()).ok()),
         None => (slice.content.text_between(0, slice.content.size(), Some("\n\n"), None), None),
     };
-    Ok(ClipboardContent { plain_text, html, internal: Some(internal) })
+    Ok(ClipboardContent { plain_text, html, internal: Some(internal), ..ClipboardContent::default() })
 }
 
 /// Recover the versioned slice, parse an HTML fragment, or use the plain text
@@ -274,6 +274,7 @@ mod tests {
             plain_text: "line 1\r\nline 2".into(),
             html: Some("<style>.accent{font-weight:bold}</style><p>A&#x1f343; &amp; <span class=accent>é</span></p>".into()),
             internal: Some(b"{\"format\":\"prosemirror-native-slice\",\"version\":99}".to_vec()),
+            ..ClipboardContent::default()
         };
         let rich = paste_slice(schema, &clipboard, false, &context).unwrap().unwrap();
         let paragraph = rich.content.first_child().unwrap();
