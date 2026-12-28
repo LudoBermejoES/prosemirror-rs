@@ -70,6 +70,9 @@ impl ParseSpec {
     }
 
     /// Ignores the token if the schema does not have the node or mark type.
+    ///
+    /// In JavaScript `{ignore: true}` for a token without a closing one, such as `hr`, needs
+    /// `noCloseToken` as well; here it is kept from the rule.
     #[must_use]
     pub fn or_ignore(self, schema: &Schema) -> Self {
         let known = match &self.target {
@@ -77,7 +80,11 @@ impl ParseSpec {
             ParseTarget::Mark(name) => schema.mark_type(name).is_some(),
             ParseTarget::Ignore => true,
         };
-        if known { self } else { Self::ignore() }
+        if known {
+            return self;
+        }
+        let no_close_token = self.no_close_token || matches!(self.target, ParseTarget::Node(_));
+        Self { no_close_token, ..Self::ignore() }
     }
 
     fn for_target(target: ParseTarget) -> Self {

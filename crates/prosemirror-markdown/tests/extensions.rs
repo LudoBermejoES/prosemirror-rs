@@ -151,9 +151,10 @@ fn specs_are_renamed_and_ignored_when_the_type_is_missing() {
         ("paragraph", ParseSpec::block("p").renamed(|name| format!("{name}aragraph"))),
         ("em", ParseSpec::mark("nothing").or_ignore(schema())),
         ("hr", ParseSpec::node("horizontal_rule").or_ignore(schema())),
+        ("image", ParseSpec::node("nothing").or_ignore(schema())),
     ];
     let parser = MarkdownParser::new(
         schema().clone(), CommonMarkTokenizer::default(), specs.map(|(name, spec)| (name.to_owned(), spec)),
     ).unwrap();
-    assert_eq!(parser.parse("*a*\n\n---").unwrap().to_string(), "doc(paragraph(\"a\"), horizontal_rule)");
+    assert_eq!(parser.parse("*a*![b](c)\n\n---").unwrap().to_string(), "doc(paragraph(\"a\"), horizontal_rule)");
 }
