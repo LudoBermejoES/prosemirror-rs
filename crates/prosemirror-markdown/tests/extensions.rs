@@ -4,8 +4,8 @@ use prosemirror_markdown::markdown_it::parser::block::{BlockRule, BlockState};
 use prosemirror_markdown::markdown_it::parser::inline::{InlineRule, InlineState};
 use prosemirror_markdown::markdown_it::Node as AstNode;
 use prosemirror_markdown::{
-    default_markdown_serializer, schema, CommonMarkTokenizer, MarkdownSerializer, MarkdownSerializerOptions,
-    MarkdownTokenizer, Token, TokenNode,
+    default_markdown_serializer, schema, CommonMarkTokenizer, MarkdownParser, MarkdownSerializer, MarkdownSerializerOptions,
+    MarkdownTokenizer, ParseSpec, Token, TokenNode,
 };
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -143,4 +143,17 @@ fn inline_content_is_rendered_apart_from_the_output() {
         {"type": "heading", "content": [{"type": "text", "text": "b|c", "marks": [{"type": "strong"}]}]},
     ]}]})).unwrap();
     assert_eq!(serializer.serialize(&doc).unwrap(), "> a\n>\n> | **b\\|c** |");
+}
+
+#[test]
+fn specs_are_renamed_and_ignored_when_the_type_is_missing() {
+    let specs = [
+        ("paragraph", ParseSpec::block("p").renamed(|name| format!("{name}aragraph"))),
+        ("em", ParseSpec::mark("nothing").or_ignore(schema())),
+        ("hr", ParseSpec::node("horizontal_rule").or_ignore(schema())),
+    ];
+    let parser = MarkdownParser::new(
+        schema().clone(), CommonMarkTokenizer::default(), specs.map(|(name, spec)| (name.to_owned(), spec)),
+    ).unwrap();
+    assert_eq!(parser.parse("*a*\n\n---").unwrap().to_string(), "doc(paragraph(\"a\"), horizontal_rule)");
 }

@@ -60,6 +60,26 @@ impl ParseSpec {
         self
     }
 
+    /// Changes the name of the node or mark type.
+    #[must_use]
+    pub fn renamed(mut self, rename: impl FnOnce(&str) -> String) -> Self {
+        if let ParseTarget::Node(name) | ParseTarget::Block(name) | ParseTarget::Mark(name) = &mut self.target {
+            *name = rename(name);
+        }
+        self
+    }
+
+    /// Ignores the token if the schema does not have the node or mark type.
+    #[must_use]
+    pub fn or_ignore(self, schema: &Schema) -> Self {
+        let known = match &self.target {
+            ParseTarget::Node(name) | ParseTarget::Block(name) => schema.node_type(name).is_some(),
+            ParseTarget::Mark(name) => schema.mark_type(name).is_some(),
+            ParseTarget::Ignore => true,
+        };
+        if known { self } else { Self::ignore() }
+    }
+
     fn for_target(target: ParseTarget) -> Self {
         Self { target, attrs: None, get_attrs: None, no_close_token: false }
     }
