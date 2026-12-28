@@ -24,3 +24,19 @@ fn maps_through_earlier_steps_and_keeps_those_of_a_failed_lift() {
     let merged = node("bullet_list", vec![node("list_item", vec![p("a"), p("b")])]);
     assert_eq!(tr.doc(), &doc(vec![p("new"), p("x"), merged]));
 }
+
+// Expected value from prosemirror-schema-list 1.5.1; 1.4.1 joined the two lists.
+#[test]
+fn does_not_join_lists_of_different_types() {
+    let schema = test_schema();
+    let doc = |content| schema.node_from_json(&node("doc", content)).unwrap();
+    let list = |kind: &str, items: Vec<Vec<Value>>| {
+        node(kind, items.into_iter().map(|item| node("list_item", item)).collect())
+    };
+    let ordered = list("ordered_list", vec![vec![p("x")]]);
+    let nested = list("bullet_list", vec![vec![p("b"), ordered.clone()], vec![p("c")]]);
+    let mut tr = Transaction::new(doc(vec![list("bullet_list", vec![vec![p("a"), nested]])]), Selection::text(8, 8));
+    assert!(lift_list_item_in(&mut tr, "list_item", true));
+    let rest = list("bullet_list", vec![vec![p("c")]]);
+    assert_eq!(tr.doc(), &doc(vec![list("bullet_list", vec![vec![p("a")], vec![p("b"), ordered, rest]])]));
+}

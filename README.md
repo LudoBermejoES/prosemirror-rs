@@ -15,7 +15,7 @@ A Rust port of [ProseMirror](https://prosemirror.net/) for native editors. The w
 | `prosemirror-history` | 1.5.2 | Undo, redo, history grouping, remapping, and RopeSequence 1.3.4 |
 | `prosemirror-commands` | 1.7.2 | Editing commands and desktop base keymaps |
 | `prosemirror-schema-basic` | 1.2.3 | Basic node, mark, and DOM specifications |
-| `prosemirror-schema-list` | 1.4.1 | List specifications and editing commands |
+| `prosemirror-schema-list` | 1.5.1 | List specifications and editing commands |
 | `prosemirror-test-builder` | 1.1.1 | Document builders, mark builders, and named positions |
 | `prosemirror-collab` | 1.3.1 | Client step queue, remote changes, rebasing, and synchronization |
 | `prosemirror-keymap` | 1.2.3 | Key normalization and command dispatch |

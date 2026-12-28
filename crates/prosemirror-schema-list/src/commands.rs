@@ -201,7 +201,10 @@ fn lift_to_outer_list(
     let target = lift_target(tr.doc(), &range)?;
     tr.apply_transform(|transform| { transform.lift(&range, target); });
     if let Some(after) = tr.mapping().map(end, -1).checked_sub(1) {
-        if can_join(tr.doc(), after) {
+        let same_type = tr.doc().resolve(after).is_ok_and(|after| {
+            after.node_before().zip(after.node_after()).is_some_and(|(a, b)| a.type_name() == b.type_name())
+        });
+        if same_type && can_join(tr.doc(), after) {
             tr.apply_transform(|transform| { transform.join(after, 1); });
         }
     }

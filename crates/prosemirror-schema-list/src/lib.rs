@@ -1,4 +1,4 @@
-//! Rust port of prosemirror-schema-list@1.4.1/src/schema-list.ts.
+//! Rust port of prosemirror-schema-list@1.5.1/src/schema-list.ts.
 
 mod commands;
 
