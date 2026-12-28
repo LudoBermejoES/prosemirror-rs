@@ -354,7 +354,8 @@ impl<'a> Fitter<'a> {
         let top = self.frontier.last_mut()?;
         top.matched = top.matched.match_type(node.type_name())?;
         self.placed = add_to_fragment(&self.placed, depth, &singleton(node.clone()))?;
-        self.frontier.push(Frontier { matched: node.content_match_at(0)?, node });
+        // After what `close` filled in, or the next node to open would not match.
+        self.frontier.push(Frontier { matched: node.content_match_at(node.child_count())?, node });
         Some(())
     }
 
