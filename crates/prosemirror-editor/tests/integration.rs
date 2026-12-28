@@ -497,3 +497,37 @@ fn clears_drag_preview_when_dispatch_filters_or_intercepts_drop() {
         assert!(editor.host().frame.as_ref().unwrap().drag.is_none());
     }
 }
+
+#[test]
+fn on_transaction_reports_applied_appended_and_filtered() {
+    let plugin = Plugin::new(PluginKey::new("rules"), None)
+        .with_filter_transaction(|tr, _| tr.get_meta("reject").is_none())
+        .with_append_transaction(|_, old, new| {
+            (old.doc.content().size() == 3 && new.doc.content().size() == 4).then(|| {
+                let mut tr = new.tr();
+                tr.insert_text("!", 1, 1);
+                tr
+            })
+        });
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let seen = log.clone();
+    let props = EditorProps {
+        on_transaction: Some(Rc::new(move |before, tr, applied, after| {
+            assert!(applied.first().is_none_or(|first| first.steps() == tr.steps()));
+            seen.borrow_mut().push((
+                before.doc.text_content(), applied.len(), after.doc.text_content(),
+            ));
+        })),
+        ..EditorProps::default()
+    };
+    let mut editor = editor(state(doc!(p!("a")).node, vec![plugin]), props);
+    let mut rejected = editor.state().tr();
+    rejected.set_meta("reject", json!(true));
+    assert!(!editor.dispatch(rejected).unwrap());
+    editor.handle(Event::TextInput("b".into())).unwrap();
+    editor.dispatch(editor.state().tr()).unwrap();
+    let entry = |before: &str, applied, after: &str| (before.to_owned(), applied, after.to_owned());
+    let typed = editor.state().doc.text_content();
+    assert_eq!(*log.borrow(), [entry("a", 0, "a"), entry("a", 2, &typed), entry(&typed, 1, &typed)]);
+    assert_eq!(typed.len(), 3);
+}

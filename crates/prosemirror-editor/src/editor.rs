@@ -153,9 +153,14 @@ impl<H: Host> Editor<H> {
             return Ok(DispatchOutcome::Applied);
         }
         let applied = self.state.apply_transaction(&transaction);
+        let listener = self.props.on_transaction.clone();
         if applied.transactions.is_empty() {
+            if let Some(listener) = listener {
+                listener(&self.state, &transaction, &[], &self.state);
+            }
             return Ok(DispatchOutcome::Filtered);
         }
+        let before = listener.as_ref().map(|_| self.state.clone());
         for tr in &applied.transactions {
             self.map_interactions(tr);
         }
@@ -164,6 +169,9 @@ impl<H: Host> Editor<H> {
             _ => None,
         };
         self.replace_state(applied.state, local);
+        if let (Some(listener), Some(before)) = (listener, before) {
+            listener(&before, &transaction, &applied.transactions, &self.state);
+        }
         Ok(DispatchOutcome::Applied)
     }
 

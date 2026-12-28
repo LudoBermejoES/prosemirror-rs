@@ -1,6 +1,6 @@
 //! Native editor props and lifecycle hooks.
 
-use std::{collections::HashMap, rc::Rc};
+use std::{collections::HashMap, rc::Rc, sync::Arc};
 
 use prosemirror_model::{Node, Slice};
 use prosemirror_state::{EditorState, PluginKey, Transaction};
@@ -18,6 +18,9 @@ pub type DropHandler = Rc<dyn Fn(&EditorState, &Slice, usize, bool) -> EventActi
 pub type ClickHandler = Rc<dyn Fn(&EditorState, usize, &PointerInput) -> EventAction>;
 pub type PasteTransform = Rc<dyn Fn(&EditorState, Slice, bool) -> Slice>;
 pub type DispatchTransaction = Rc<dyn Fn(&EditorState, Transaction) -> Option<EditorState>>;
+/// Gets the state before, the dispatched transaction, those that were applied and the state after.
+/// The first applied one is the dispatched one, then come the appended ones; none if it was filtered.
+pub type OnTransaction = Rc<dyn Fn(&EditorState, &Transaction, &[Arc<Transaction>], &EditorState)>;
 pub type MakeNodeView = Rc<dyn Fn(&Node, usize, &DecorationGroup) -> Box<dyn NodeView>>;
 pub type MakePluginView = Rc<dyn Fn(&EditorState) -> Box<dyn PluginView>>;
 
@@ -83,6 +86,8 @@ pub struct EditorProps {
     pub view_plugins: Vec<Rc<PluginProps>>,
     pub state_plugins: HashMap<PluginKey, Rc<PluginProps>>,
     pub dispatch_transaction: Option<DispatchTransaction>,
+    /// Called after the view has the new state. Not called when `dispatch_transaction` is set.
+    pub on_transaction: Option<OnTransaction>,
 }
 
 impl EditorProps {
