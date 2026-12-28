@@ -10,3 +10,6 @@ prosemirror-model.workspace = true
 prosemirror-state.workspace = true
 prosemirror-transform.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+prosemirror-test-builder.workspace = true

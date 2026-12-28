@@ -2,7 +2,7 @@
 
 mod commands;
 
-pub use commands::{lift_list_item, sink_list_item, split_list_item, split_list_item_keep_marks, wrap_in_list, DispatchFn};
+pub use commands::{lift_list_item, lift_list_item_in, sink_list_item, split_list_item, split_list_item_keep_marks, wrap_in_list, DispatchFn};
 
 use prosemirror_model::{AttributeSpec, DomAttribute, DomOutputSpec, DomParseRule, NodeSpec, ParseAttrs};
 use serde_json::json;

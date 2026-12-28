@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -22,10 +23,21 @@ pub struct Transaction {
     initial_selection: Selection,
     selection_origin: Selection,
     selection_index: usize,
+    selection_read: ReadFlag,
     selection_set: bool,
     stored_marks_set: bool,
     scrolled_into_view: bool,
     appended_transaction: Option<Arc<Transaction>>,
+}
+
+/// Whether the selection was read since the last step. Atomic because reading takes `&self`.
+#[derive(Debug, Default)]
+struct ReadFlag(AtomicBool);
+
+impl Clone for ReadFlag {
+    fn clone(&self) -> Self {
+        Self(AtomicBool::new(self.0.load(Ordering::Relaxed)))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -52,6 +64,7 @@ impl Transaction {
             initial_selection: selection.clone(),
             selection_origin: selection,
             selection_index: 0,
+            selection_read: ReadFlag::default(),
             selection_set: false,
             stored_marks_set: false,
             scrolled_into_view: false,
@@ -97,7 +110,14 @@ impl Transaction {
         (start < *from && *to < start + child.node_size()).then_some((index, start))
     }
 
+    /// The selection mapped through the steps so far. As in ProseMirror, reading it settles it:
+    /// later steps map what was read, not the selection before the earlier steps.
     pub fn selection(&self) -> Selection {
+        self.selection_read.0.store(true, Ordering::Relaxed);
+        self.mapped_selection()
+    }
+
+    fn mapped_selection(&self) -> Selection {
         if self.selection_index == self.steps().len() {
             return self.selection.clone();
         }
@@ -476,7 +496,11 @@ impl Transaction {
 
     fn finish_steps(&mut self, before: usize) {
         if self.steps().len() != before {
-            self.selection = self.selection();
+            if std::mem::take(self.selection_read.0.get_mut()) {
+                self.selection_origin = self.selection.clone();
+                self.selection_index = before;
+            }
+            self.selection = self.mapped_selection();
             self.stored_marks = None;
             self.stored_marks_set = false;
         }

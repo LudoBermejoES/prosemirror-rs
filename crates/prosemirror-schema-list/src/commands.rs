@@ -158,29 +158,41 @@ pub fn split_list_item_keep_marks(
 
 pub fn lift_list_item(name: &str) -> impl for<'a> Fn(&EditorState, DispatchFn<'a>) -> bool + '_ {
     move |state, dispatch| {
-        let Some((from, to)) = selection_positions(state) else { return false };
-        let Some(range) = item_range(&from, &to, name) else { return false };
-        if dispatch.is_none() {
-            return true;
-        }
-        let tr = if range.depth > 0 && from.node(range.depth - 1).type_name() == name {
-            lift_to_outer_list(state, &from, &to, name, range)
-        } else {
-            lift_out_of_list(state, from.node(range.depth), &range)
-        };
-        tr.is_some_and(|tr| finish(tr, dispatch))
+        let mut tr = state.tr();
+        lift_list_item_in(&mut tr, name, dispatch.is_some()) && (dispatch.is_none() || finish(tr, dispatch))
     }
 }
 
+/// `lift_list_item` on a transaction that may already have steps. As in ProseMirror, positions
+/// are mapped through all of its steps, and a lift that fails halfway leaves its steps in it.
+pub fn lift_list_item_in(tr: &mut Transaction, name: &str, dispatch: bool) -> bool {
+    let selection = tr.selection();
+    let (Ok(from), Ok(to)) = (tr.doc().resolve(selection.from()), tr.doc().resolve(selection.to(tr.doc()))) else {
+        return false;
+    };
+    let Some(range) = item_range(&from, &to, name) else { return false };
+    if !dispatch {
+        return true;
+    }
+    let lifted = if range.depth > 0 && from.node(range.depth - 1).type_name() == name {
+        lift_to_outer_list(tr, &from, &to, name, range)
+    } else {
+        lift_out_of_list(tr, from.node(range.depth), &range)
+    };
+    if lifted.is_some() {
+        tr.scroll_into_view();
+    }
+    lifted.is_some()
+}
+
 fn lift_to_outer_list(
-    state: &EditorState, from: &ResolvedPos, to: &ResolvedPos, name: &str, mut range: NodeRange,
-) -> Option<Transaction> {
-    let mut tr = state.tr();
+    tr: &mut Transaction, from: &ResolvedPos, to: &ResolvedPos, name: &str, mut range: NodeRange,
+) -> Option<()> {
     let end = range.end;
     let end_of_list = to.end(range.depth);
     if end < end_of_list {
         let parent = from.node(range.depth).copy(None);
-        let item = state.schema.node_type(name)?.create(None, Some(Fragment::from_nodes(vec![parent])), None);
+        let item = tr.doc().schema()?.node_type(name)?.create(None, Some(Fragment::from_nodes(vec![parent])), None);
         tr.step(Step::replace_around(
             end - 1, end_of_list, end, end_of_list, Slice::new(Fragment::from_nodes(vec![item]), 1, 0), 1, true,
         )).ok()?;
@@ -193,11 +205,10 @@ fn lift_to_outer_list(
             tr.apply_transform(|transform| { transform.join(after, 1); });
         }
     }
-    Some(tr)
+    Some(())
 }
 
-fn lift_out_of_list(state: &EditorState, list: &Node, range: &NodeRange) -> Option<Transaction> {
-    let mut tr = state.tr();
+fn lift_out_of_list(tr: &mut Transaction, list: &Node, range: &NodeRange) -> Option<()> {
     let mut pos = range.end;
     for index in (range.start_index + 1..range.end_index).rev() {
         pos -= list.child(index).node_size();
@@ -229,7 +240,7 @@ fn lift_out_of_list(state: &EditorState, list: &Node, range: &NodeRange) -> Opti
         start.pos - usize::from(at_start), end + usize::from(at_end), start.pos + 1, end - 1,
         Slice::new(wraps, open_start, open_end), open_start, false,
     )).ok()?;
-    Some(tr)
+    Some(())
 }
 
 pub fn sink_list_item(name: &str) -> impl for<'a> Fn(&EditorState, DispatchFn<'a>) -> bool + '_ {

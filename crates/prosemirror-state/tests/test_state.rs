@@ -250,3 +250,18 @@ fn multiple_append_hooks_receive_only_unseen_transactions() {
     assert_eq!(applied.state.doc, doc!(p!("xyz")).node);
     assert_eq!(applied.transactions.len(), 3);
 }
+
+// Expected values from prosemirror-state 1.4.
+#[test]
+fn reading_the_selection_settles_it() {
+    for (read, expected) in [(false, 5), (true, 2)] {
+        let doc = doc!(p!("a"), p!("b")).node;
+        let mut tr = Transaction::new(doc, Selection::text(4, 4));
+        tr.delete(3, 6);
+        if read {
+            tr.selection();
+        }
+        tr.insert(3, doc!(p!("c")).node.content().clone());
+        assert_eq!(tr.selection().from(), expected, "read: {read}");
+    }
+}
