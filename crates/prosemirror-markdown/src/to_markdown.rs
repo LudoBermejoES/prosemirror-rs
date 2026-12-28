@@ -247,6 +247,20 @@ impl<'a> MarkdownSerializerState<'a> {
         Ok(())
     }
 
+    /// Renders the inline content of `parent` apart from the output, which stays as it was.
+    pub fn render_inline_to_string(&mut self, parent: &Node) -> Result<String, MarkdownError> {
+        let out = std::mem::take(&mut self.out);
+        let delim = std::mem::take(&mut self.delim);
+        let closed = self.closed.take();
+        let at_block_start = self.at_block_start;
+        let result = self.render_inline(parent, true);
+        self.at_block_start = at_block_start;
+        self.closed = closed;
+        self.delim = delim;
+        let rendered = std::mem::replace(&mut self.out, out);
+        result.map(|()| rendered)
+    }
+
     fn render_inline_node(
         &mut self, parent: &Node, index: usize, active: &mut Vec<Mark>, trailing: &mut String,
     ) -> Result<(), MarkdownError> {
@@ -258,41 +272,38 @@ impl<'a> MarkdownSerializerState<'a> {
             }));
         }
 
-        let mut leading = std::mem::take(trailing);
-        if let Some(value) = node.as_ref().and_then(Node::text) {
-            if self.expels_whitespace(&marks, |mark| !mark.is_in_set(active))? {
-                let (lead, rest) = split_leading(value);
-                if !lead.is_empty() {
-                    leading.push_str(lead);
-                    node = inline_text(rest, &marks);
-                    if node.is_none() {
-                        marks.clone_from(active);
-                    }
-                }
-            }
-        }
-        if let Some(value) = node.as_ref().and_then(Node::text) {
-            if self.expels_whitespace(&marks, |mark| !self.is_mark_ahead(parent, index + 1, mark))? {
-                let (rest, trail) = split_trailing(value);
-                if !trail.is_empty() {
-                    trailing.push_str(trail);
-                    node = inline_text(rest, &marks);
-                    if node.is_none() {
-                        marks.clone_from(active);
-                    }
-                }
-            }
-        }
-
         let inner = marks.last().cloned();
         let no_escape = if let Some(mark) = &inner { !self.get_mark(&mark.type_name)?.escape } else { false };
         let length = marks.len() - usize::from(no_escape);
         self.align_mixable_marks(&mut marks[..length], active)?;
         let keep = active.iter().zip(&marks[..length]).take_while(|(left, right)| left == right).count();
-        while active.len() > keep {
-            let mark = active.pop().expect("there are marks to close");
-            let delimiter = self.mark_string(&mark, false, parent, index)?;
-            self.text(&delimiter, false);
+
+        let mut leading = std::mem::take(trailing);
+        if let Some(value) = node.as_ref().and_then(Node::text) {
+            if self.expels_whitespace(&marks, |index| !active[..keep].contains(&marks[index]))? {
+                let (lead, rest) = split_leading(value);
+                if !lead.is_empty() {
+                    leading.push_str(lead);
+                    node = inline_text(rest, node.as_ref().map_or(&[], Node::marks));
+                }
+            }
+        }
+        if let Some(value) = node.as_ref().and_then(Node::text) {
+            if self.expels_whitespace(&marks, |mark| !self.are_marks_ahead(parent, index + 1, &marks[..=mark]))? {
+                let (rest, trail) = split_trailing(value);
+                if !trail.is_empty() {
+                    trailing.push_str(trail);
+                    node = inline_text(rest, node.as_ref().map_or(&[], Node::marks));
+                }
+            }
+        }
+
+        if node.is_some() || index == parent.child_count() {
+            while active.len() > keep {
+                let mark = active.pop().expect("there are marks to close");
+                let delimiter = self.mark_string(&mark, false, parent, index)?;
+                self.text(&delimiter, false);
+            }
         }
         if !leading.is_empty() {
             self.text(&leading, true);
@@ -317,9 +328,9 @@ impl<'a> MarkdownSerializerState<'a> {
         Ok(())
     }
 
-    fn expels_whitespace(&self, marks: &[Mark], predicate: impl Fn(&Mark) -> bool) -> Result<bool, MarkdownError> {
-        for mark in marks {
-            if self.get_mark(&mark.type_name)?.expel_enclosing_whitespace && predicate(mark) {
+    fn expels_whitespace(&self, marks: &[Mark], predicate: impl Fn(usize) -> bool) -> Result<bool, MarkdownError> {
+        for (index, mark) in marks.iter().enumerate() {
+            if self.get_mark(&mark.type_name)?.expel_enclosing_whitespace && predicate(index) {
                 return Ok(true);
             }
         }
@@ -418,10 +429,10 @@ impl<'a> MarkdownSerializerState<'a> {
         ((lead > 0).then_some(&text[..lead]), (trail < text.len()).then_some(&text[trail..]))
     }
 
-    fn is_mark_ahead(&self, parent: &Node, mut index: usize, mark: &Mark) -> bool {
+    fn are_marks_ahead(&self, parent: &Node, mut index: usize, marks: &[Mark]) -> bool {
         while let Some(next) = parent.maybe_child(index) {
             if next.type_name() != self.hard_break_name() {
-                return mark.is_in_set(next.marks());
+                return next.marks().starts_with(marks);
             }
             index += 2;
         }
@@ -582,7 +593,7 @@ fn default_nodes() -> HashMap<String, NodeSerializer> {
     });
     add_renderer(&mut nodes, "ordered_list", |state, node, _, _| {
         let start = node.attrs().and_then(|attrs| attrs.get("order")).and_then(serde_json::Value::as_i64)
-            .filter(|start| *start != 0).unwrap_or(1);
+            .unwrap_or(1);
         let max_number = start.saturating_add(node.child_count() as i64).saturating_sub(1);
         let width = max_number.to_string().len();
         state.render_list(node, &" ".repeat(width + 2), |index| {

@@ -1,4 +1,4 @@
-//! Rust port of prosemirror-markdown 1.13.4.
+//! Rust port of prosemirror-markdown 1.13.9.
 
 mod from_markdown;
 mod schema;
@@ -11,7 +11,8 @@ pub use to_markdown::{
     default_markdown_serializer, MarkDelimiter, MarkSerializerSpec, MarkdownSerializer,
     MarkdownSerializerOptions, MarkdownSerializerState, NodeSerializer,
 };
-pub use tokenizer::{CommonMarkTokenizer, MarkdownTokenizer, Token};
+pub use markdown_it;
+pub use tokenizer::{CommonMarkTokenizer, MarkdownTokenizer, Token, TokenNode, TokenRule};
 
 /// The tokenizer, parser, or serializer could not handle the supplied input.
 #[derive(Debug, thiserror::Error)]

@@ -24,7 +24,7 @@ A Rust port of [ProseMirror](https://prosemirror.net/) for native editors. The w
 | `prosemirror-dropcursor` | 1.8.4 native / 1.8.2 browser | Drop target mapping, timing, and opt-in browser overlays |
 | `prosemirror-tables` | 1.8.5 | Table schema, grid mapping, cell selection and editing, clipboard, and browser column resizing |
 | `prosemirror-changeset` | 2.4.0 | Changed ranges, span merging, token diffs, and change simplification |
-| `prosemirror-markdown` | 1.13.4 | Markdown schema, parsing, and serialization |
+| `prosemirror-markdown` | 1.13.9 | Markdown schema, parsing, and serialization |
 | `prosemirror-search` | 1.1.0 | Query matching, search commands, replacement, and highlights |
 | `prosemirror-menu` | 1.3.0 | Native and browser menus, dropdowns, focus navigation, and stock commands |
 | `prosemirror-example-setup` | 1.2.3 | Standard input rules, key bindings, menus, prompts, and plugin configuration |
