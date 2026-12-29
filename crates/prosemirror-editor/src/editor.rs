@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use prosemirror_commands::{mac_base_keymap, pc_base_keymap};
 use prosemirror_keymap::{KeyEvent, Keymap, Platform};
-use prosemirror_model::{ModelError, Node, Slice};
+use prosemirror_model::{ModelError, Node, ResolvedPos, Slice};
 use prosemirror_state::{EditorState, Selection, Transaction};
 use prosemirror_transform::drop_point;
 use serde_json::json;
@@ -506,7 +506,13 @@ impl<H: Host> Editor<H> {
         let Some(selection) = move_selection(&self.state, &self.host, movement, true, &mut None) else {
             return Ok(false);
         };
-        if selection.empty_in(&self.state.doc) { return Ok(false); }
+        let doc = &self.state.doc;
+        if selection.empty_in(doc) { return Ok(false); }
+        // The keymaps already refused to join across an isolating node.
+        let (from, to) = (doc.resolve(selection.from())?, doc.resolve(selection.to(doc))?);
+        let shared = from.shared_depth(to.pos);
+        let isolated = |at: &ResolvedPos| (shared + 1..=at.depth).any(|depth| at.node(depth).is_isolating());
+        if isolated(&from) || isolated(&to) { return Ok(false); }
         let mut tr = self.state.tr();
         tr.set_selection(selection).delete_selection().scroll_into_view();
         self.dispatch(tr)
