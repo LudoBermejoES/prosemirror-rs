@@ -636,6 +636,11 @@ impl<H: Host> Editor<H> {
 
     fn click(&mut self, input: PointerInput) -> Result<bool, EditorError> {
         let Some(hit) = self.host.pos_at_coords(input.point) else { return Ok(false) };
+        if let Some(inside) = hit.inside.filter(|_| input.click_count == 2) {
+            let action = self.props.providers(&self.state).filter_map(|props| props.handle_double_click_on.as_ref())
+                .map(|handle| handle(&self.state, inside, &input)).find(handled);
+            if action.is_some() { return self.run_action(action); }
+        }
         let action = self.props.providers(&self.state).filter_map(|props| match input.click_count {
             0 | 1 => props.handle_click.as_ref(),
             2 => props.handle_double_click.as_ref(),

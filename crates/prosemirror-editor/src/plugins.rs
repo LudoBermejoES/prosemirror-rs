@@ -78,6 +78,8 @@ pub struct PluginProps {
     pub handle_paste: Option<PasteHandler>,
     pub handle_drop: Option<DropHandler>,
     pub handle_click: Option<ClickHandler>,
+    /// Gets the position before the node under the pointer, and goes before `handle_double_click`.
+    pub handle_double_click_on: Option<ClickHandler>,
     pub handle_double_click: Option<ClickHandler>,
     pub handle_triple_click: Option<ClickHandler>,
     pub transform_pasted: Option<PasteTransform>,
