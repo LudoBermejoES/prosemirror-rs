@@ -41,7 +41,7 @@ fn updates_every_cell_in_the_dragged_column_and_resets_the_drag() {
     assert!(ResizeState::get(&state).unwrap().dragging.is_none());
     let table = state.doc.child(0);
     for row in &table.content().children {
-        assert_eq!(row.child(0).attrs().unwrap()["colwidth"][0].as_f64(), Some(120.0));
+        assert_eq!(row.child(0).attrs().unwrap()["colwidth"], json!([120]));
     }
     assert_eq!(update_columns_on_resize(table, 100.0, None), preview);
 }

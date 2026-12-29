@@ -179,7 +179,9 @@ pub fn update_column_width(state: &EditorState, cell: usize, width: f64) -> Opti
         let mut widths = attrs.get("colwidth").and_then(Value::as_array).cloned().unwrap_or_default();
         widths.resize(span, json!(0));
         if widths[index].as_f64() != Some(width) {
-            widths[index] = json!(width);
+            // As JavaScript writes it: `160`, not `160.0`.
+            let whole = width.fract() == 0.0 && width.abs() < 9e15;
+            widths[index] = if whole { json!(width as i64) } else { json!(width) };
             attrs.insert("colwidth".into(), Value::Array(widths));
             set_attrs(&mut tr, rect.table_start + pos, attrs);
         }
