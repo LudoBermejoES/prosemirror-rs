@@ -719,7 +719,9 @@ impl<H: Host> Editor<H> {
                     return Ok(false);
                 }
                 let slice = self.state.selection.content(&self.state.doc)?;
-                let content = crate::clipboard::serialize_with_schema(&slice, Some(&self.state.schema))?;
+                let mut content = crate::clipboard::serialize_with_schema(&slice, Some(&self.state.schema))?;
+                let text = self.props.providers(&self.state).find_map(|props| props.clipboard_text_serializer.as_ref());
+                if let Some(text) = text { content.plain_text = text(&self.state, &slice); }
                 self.host.write_clipboard(&content);
                 if cut {
                     let mut tr = self.state.tr();

@@ -15,6 +15,8 @@ pub type KeyHandler = Rc<dyn Fn(&EditorState, &KeyInput) -> EventAction>;
 pub type TextHandler = Rc<dyn Fn(&EditorState, usize, usize, &str) -> EventAction>;
 /// Gets the parsed slice, whether the paste is plain text, and the clipboard it came from.
 pub type PasteHandler = Rc<dyn Fn(&EditorState, &Slice, bool, &ClipboardContent) -> EventAction>;
+/// Gives the plain text of a copy from the state and the copied slice. The first one is used.
+pub type ClipboardTextSerializer = Rc<dyn Fn(&EditorState, &Slice) -> String>;
 pub type DropHandler = Rc<dyn Fn(&EditorState, &Slice, usize, bool) -> EventAction>;
 pub type ClickHandler = Rc<dyn Fn(&EditorState, usize, &PointerInput) -> EventAction>;
 pub type PasteTransform = Rc<dyn Fn(&EditorState, Slice, bool) -> Slice>;
@@ -79,6 +81,7 @@ pub struct PluginProps {
     pub handle_double_click: Option<ClickHandler>,
     pub handle_triple_click: Option<ClickHandler>,
     pub transform_pasted: Option<PasteTransform>,
+    pub clipboard_text_serializer: Option<ClipboardTextSerializer>,
 }
 
 #[derive(Clone, Default)]

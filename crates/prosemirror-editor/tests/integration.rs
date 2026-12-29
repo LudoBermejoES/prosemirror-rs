@@ -497,6 +497,24 @@ fn routes_transformed_paste_and_clears_a_prevented_drag_preview() {
 }
 
 #[test]
+fn a_plugin_gives_the_plain_text_of_a_copy() {
+    let plugin = PluginProps {
+        clipboard_text_serializer: Some(Rc::new(|state, slice| {
+            format!("{} of {}", slice.content.size(), state.doc.content().size())
+        })),
+        ..PluginProps::default()
+    };
+    let props = EditorProps { view_plugins: vec![Rc::new(plugin)], ..EditorProps::default() };
+    let mut editor = editor(state(doc!(p!("abc")).node, Vec::new()), props);
+    select(&mut editor, Selection::text(1, 3));
+    assert!(editor.handle(Event::Clipboard(ClipboardEvent::Copy)).unwrap());
+    let copied = editor.host().clipboard.clone().unwrap();
+    // The slice has the paragraph too.
+    assert_eq!(copied.plain_text, "4 of 5");
+    assert!(copied.internal.is_some());
+}
+
+#[test]
 fn a_paste_handler_reads_clipboard_data_by_type() {
     let plugin = PluginProps {
         handle_paste: Some(Rc::new(|state, _, _, clipboard| {
