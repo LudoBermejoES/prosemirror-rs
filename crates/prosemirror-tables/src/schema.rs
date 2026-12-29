@@ -36,7 +36,8 @@ pub fn table_nodes(options: TableNodesOptions) -> Vec<(String, NodeSpec)> {
         ("colspan".into(), AttributeSpec::new(Some(json!(1)), Some("number"))),
         ("rowspan".into(), AttributeSpec::new(Some(json!(1)), Some("number"))),
         ("colwidth".into(), AttributeSpec::with_default(Value::Null).with_validator(|value| {
-            value.is_null() || value.as_array().is_some_and(|widths| widths.iter().all(Value::is_number))
+            let valid = value.is_null() || value.as_array().is_some_and(|widths| widths.iter().all(Value::is_number));
+            if valid { Ok(()) } else { Err("colwidth must be null or an array of numbers".into()) }
         })),
     ]);
     attrs.extend(options.cell_attributes);

@@ -3,13 +3,16 @@ use std::sync::{Arc, Weak};
 
 use serde_json::{Map, Value};
 
-use crate::{ContentMatch, DomParseRule, Fragment, Mark, MarkToDom, ModelError, Node, NodeToDom, OrderedMap, Slice};
+use crate::{Callback, ContentMatch, DomParseRule, Fragment, Mark, MarkToDom, ModelError, Node, NodeToDom, OrderedMap, Slice};
+
+/// Refuses a value of an attribute with the text of the error.
+pub type AttributeValidator = Callback<dyn Fn(&Value) -> Result<(), String> + Send + Sync>;
 
 #[derive(Clone, Debug, Default)]
 pub struct AttributeSpec {
     pub default: Option<Value>,
     pub validate: Option<String>,
-    pub validate_with: Option<fn(&Value) -> bool>,
+    pub validate_with: Option<AttributeValidator>,
 }
 
 impl AttributeSpec {
@@ -29,8 +32,10 @@ impl AttributeSpec {
         Self::default()
     }
 
-    pub fn with_validator(mut self, validate: fn(&Value) -> bool) -> Self {
-        self.validate_with = Some(validate);
+    pub fn with_validator(
+        mut self, validate: impl Fn(&Value) -> Result<(), String> + Send + Sync + 'static,
+    ) -> Self {
+        self.validate_with = Some(Callback(Arc::new(validate)));
         self
     }
 }
@@ -702,8 +707,8 @@ fn validate_attr(
             )));
         }
     }
-    if spec.validate_with.is_some_and(|validate| !value.is_some_and(validate)) {
-        return Err(ModelError::InvalidAttributes(format!("Invalid value for attribute {attribute} on type {name}")));
-    }
-    Ok(())
+    let Some(validate) = &spec.validate_with else { return Ok(()) };
+    value.map_or_else(|| Err("missing".to_owned()), |value| (validate.0)(value)).map_err(|error| {
+        ModelError::InvalidAttributes(format!("Invalid value for attribute {attribute} on type {name}: {error}"))
+    })
 }

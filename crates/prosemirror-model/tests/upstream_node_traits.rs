@@ -343,3 +343,20 @@ fn leaf_text_customizes_text_content() {
     assert_eq!(contact.text_content(), "Bob <bob@example.com>");
     assert_eq!(paragraph.text_content(), "Hello Bob <bob@example.com>");
 }
+
+#[test]
+fn a_validator_says_why_it_refuses_a_value() {
+    let allowed = vec!["a", "b"];
+    let kind = AttributeSpec::with_default(serde_json::json!("a")).with_validator(move |value| {
+        match value.as_str().is_some_and(|value| allowed.contains(&value)) {
+            true => Ok(()),
+            false => Err(format!("{value} is none of {allowed:?}")),
+        }
+    });
+    let doc = NodeSpec { attrs: [("kind".to_owned(), kind)].into(), ..NodeSpec::default() };
+    let schema = Schema::new(vec![("doc".into(), doc), ("text".into(), NodeSpec::default())], Vec::new());
+    let read = |kind| schema.node_from_json(&serde_json::json!({ "type": "doc", "attrs": { "kind": kind } }));
+    assert!(read("b").is_ok());
+    let error = read("c").unwrap_err().to_string();
+    assert!(error.contains(r#""c" is none of ["a", "b"]"#), "{error}");
+}

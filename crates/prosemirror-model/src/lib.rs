@@ -26,7 +26,7 @@ pub use node::{slice_utf16, Fragment, Node, NodeInner};
 pub use ordered_map::OrderedMap;
 pub use replace::{replace, replace_at_pos};
 pub use resolved_pos::{NodeRange, PathEntry, ResolvedPos};
-pub use schema::{AttributeSpec, MarkSpec, MarkType, NodeSpec, NodeType, Schema};
+pub use schema::{AttributeSpec, AttributeValidator, MarkSpec, MarkType, NodeSpec, NodeType, Schema};
 pub use slice::Slice;
 pub use content::ContentMatch;
 pub use diff::DiffEnd;
