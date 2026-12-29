@@ -560,17 +560,39 @@ fn text_items(parent: &Node, node: &Node, base: usize, offset: usize, local: &[D
         .filter(|&pos| offset < pos && pos < end));
     cuts.sort_unstable();
     cuts.dedup();
+    // Looking through all the decorations for each run would be quadratic.
+    let mut covers = vec![Vec::new(); cuts.len() - 1];
+    let mut points = Vec::new();
+    for decoration in local {
+        let first = cuts.partition_point(|&cut| cut < decoration.from);
+        let last = cuts.partition_point(|&cut| cut <= decoration.to).saturating_sub(1);
+        match decoration.kind {
+            DecorationType::Inline { .. } => {
+                for run in first..last {
+                    covers[run].push(absolute(decoration, base));
+                }
+            }
+            DecorationType::Node { .. } => {
+                if first + 1 == last && cuts[first] == decoration.from && cuts[last] == decoration.to {
+                    covers[first].push(absolute(decoration, base));
+                }
+            }
+            DecorationType::Widget { .. } => points.push(decoration.clone()),
+        }
+    }
+    points.sort_by_key(|decoration| decoration.from);
     let mut children = Vec::new();
-    for bounds in cuts.windows(2) {
+    for (bounds, decorations) in cuts.windows(2).zip(covers) {
         let (from, to) = (bounds[0], bounds[1]);
         if from > offset {
-            children.extend(widgets(parent, local, from, base, node.marks(), node.marks())
+            let start = points.partition_point(|decoration| decoration.from < from);
+            let end = points.partition_point(|decoration| decoration.from <= from);
+            children.extend(widgets(parent, &points[start..end], from, base, node.marks(), node.marks())
                 .into_iter().map(DisplayItem::Widget));
         }
         children.push(DisplayItem::Text(DisplayTextRun {
             from: base + from, to: base + to, text: text[from - offset..to - offset].to_vec(),
-            marks: node.marks().to_vec(),
-            decorations: covering(local, base, from, to, true),
+            marks: node.marks().to_vec(), decorations,
         }));
     }
     children
@@ -820,6 +842,37 @@ mod tests {
         assert_eq!(widgets.iter().map(|widget| (widget.id, widget.pos)).collect::<Vec<_>>(), [(1, 4), (2, 5), (3, 5)]);
         assert_eq!(widgets[1].marks[0].type_name, "em");
         assert_eq!(widgets[2].marks[0].type_name, "strong");
+    }
+
+    #[test]
+    fn overlapping_decorations_reach_the_runs_they_cover() {
+        let document = doc!(p!("abcdefghij")).node;
+        let paragraph = &document.content().children[0];
+        let text = &paragraph.content().children[0];
+        let mut local = Vec::new();
+        for from in 0..=10 {
+            for to in from..=10 {
+                local.push(Decoration::inline(from, to, Default::default(), json!({ "id": format!("{to}-{from}") })));
+            }
+            let side = if from % 2 == 0 { -1 } else { 1 };
+            local.push(Decoration::widget(10 - from, from as u64, json!({ "side": side })));
+        }
+        for keep in 1..5 {
+            let local: Vec<_> = local.iter().skip(keep).step_by(keep).cloned().collect();
+            let mut shown = Vec::new();
+            for item in text_items(paragraph, text, 1, 0, &local) {
+                match item {
+                    DisplayItem::Text(run) => {
+                        assert_eq!(run.decorations, covering(&local, 1, run.from - 1, run.to - 1, true));
+                    }
+                    DisplayItem::Widget(widget) => shown.push(widget.id),
+                    DisplayItem::Node(_) => unreachable!(),
+                }
+            }
+            let expected: Vec<_> = (1..10).flat_map(|pos| widgets(paragraph, &local, pos, 1, &[], &[]))
+                .map(|widget| widget.id).collect();
+            assert_eq!(shown, expected);
+        }
     }
 
     #[test]
