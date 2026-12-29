@@ -1,8 +1,7 @@
 use std::collections::HashMap;
 
 use markdown_it::parser::linkfmt::{LinkFormatter, MDLinkFormatter};
-use markdown_it::parser::block::{BlockRule, BlockState};
-use markdown_it::parser::inline::{InlineRoot, Text, TextSpecial};
+use markdown_it::parser::inline::{Text, TextSpecial};
 use markdown_it::plugins::cmark::{self, block, inline};
 use markdown_it::plugins::extra::{self, tables::ColumnAlignment};
 use markdown_it::{MarkdownIt, Node as AstNode, NodeValue};
@@ -10,6 +9,8 @@ use mdurl::urlencode;
 use serde_json::Value;
 
 use crate::MarkdownError;
+
+mod rules;
 
 /// A Markdown-it-compatible token consumed by the configurable parser.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -88,26 +89,6 @@ impl TokenNode {
 
 impl NodeValue for TokenNode {}
 
-/// The library's table rule with cells it can read. It maps a cell with `\|` to the source
-/// in pieces and takes the length of an emphasis from that map, which panics at a piece's edge.
-struct TableRule;
-
-impl BlockRule for TableRule {
-    fn check(state: &mut BlockState) -> Option<()> {
-        extra::tables::TableScanner::check(state)
-    }
-
-    fn run(state: &mut BlockState) -> Option<(AstNode, usize)> {
-        let (mut table, lines) = extra::tables::TableScanner::run(state)?;
-        table.walk_mut(|node, _| {
-            if let Some(cell) = node.cast_mut::<InlineRoot>() {
-                cell.mapping.truncate(1);
-            }
-        });
-        Some((table, lines))
-    }
-}
-
 /// Changes the block tokens of a document. It gets the source with `\n` line ends.
 pub type TokenRule = Box<dyn Fn(&mut Vec<Token>, &str) + Send + Sync>;
 
@@ -122,14 +103,16 @@ impl CommonMarkTokenizer {
     #[must_use]
     pub fn with_tables(self) -> Self {
         self.with_rules(|parser| {
-            parser.block.add_rule::<TableRule>().before_all();
+            parser.block.add_rule::<rules::Table>().before_all();
         })
     }
 
     /// Reads `~~strikethrough~~`.
     #[must_use]
     pub fn with_strikethrough(self) -> Self {
-        self.with_rules(extra::strikethrough::add)
+        self.with_rules(|parser| {
+            parser.inline.add_rule::<rules::Pair<'~'>>().before_all();
+        })
     }
 
     /// Adds block and inline rules, which return a [`TokenNode`].
@@ -151,6 +134,7 @@ impl Default for CommonMarkTokenizer {
     fn default() -> Self {
         let mut parser = MarkdownIt::new();
         cmark::add(&mut parser);
+        rules::add(&mut parser);
         parser.link_formatter = Box::new(CommonMarkLinkFormatter);
         Self { parser, token_rules: Vec::new() }
     }

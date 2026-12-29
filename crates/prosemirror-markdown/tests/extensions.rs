@@ -56,6 +56,44 @@ fn an_escaped_pipe_before_an_emphasis_does_not_panic() {
     assert!(outline(&tokenizer, "a | b\n--- | ---\n\\| *c* | *d\\|*").contains("'| ' em_open 'c' em_close"));
 }
 
+/// The expected tokens are those of markdown-it 14.3.0.
+#[test]
+fn files_edited_by_hand_are_read_as_markdown_it() {
+    let tokenizer = CommonMarkTokenizer::default().with_tables().with_strikethrough();
+    let table = |head: &str, body: &str| {
+        format!("table_open@0 thead_open@0 tr_open@0 {head} tr_close thead_close tbody_open@2 tr_open@2 {body} tr_close tbody_close table_close")
+    };
+    let after_table = table("th_open ('a') th_close", "td_open ('b') td_close");
+    let pipes = table("th_open ('a') th_close th_open ('b') th_close", "td_open ('c|') td_close td_open ('d') td_close");
+    let quote = "blockquote_open@0 paragraph_open@0 ('q') paragraph_close blockquote_close";
+    let cases = [
+        ("> q\n3.", format!("{quote} ordered_list_open@1 list_item_open@1 list_item_close ordered_list_close")),
+        ("> q\n*", format!("{quote} bullet_list_open@1 list_item_open@1 list_item_close bullet_list_close")),
+        ("| a |\n|---|\n| b |\n3.", format!("{after_table} ordered_list_open@3 list_item_open@3 list_item_close ordered_list_close")),
+        ("q\n3.", "paragraph_open@0 ('q' softbreak '3.') paragraph_close".into()),
+        ("| a | b |\n|---|---|\n| c\\|| d |", pipes),
+        ("a | b\\ \nc", "paragraph_open@0 ('a | b\\' softbreak 'c') paragraph_close".into()),
+        ("~~a~~~~b~~", "paragraph_open@0 (s_open 'a' s_close s_open 'b' s_close) paragraph_close".into()),
+        ("**~~x**~~", "paragraph_open@0 (strong_open '~~x' strong_close '~~') paragraph_close".into()),
+        ("~~a **b~~ c**", "paragraph_open@0 (s_open 'a **b' s_close ' c**') paragraph_close".into()),
+        // The library's length of this pair overflows.
+        ("> *a\n> b*", "blockquote_open@0 paragraph_open@0 (em_open 'a' softbreak 'b' em_close) paragraph_close blockquote_close".into()),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(outline(&tokenizer, source), expected, "{source:?}");
+    }
+}
+
+#[test]
+fn long_runs_and_wide_tables_end() {
+    let tokenizer = CommonMarkTokenizer::default().with_tables().with_strikethrough();
+    for piece in ["*a ", "a* ", "~~a ", "a~~ ", "_a", "*a_ ", "~~~~a*"] {
+        outline(&tokenizer, &piece.repeat(10_000));
+    }
+    let wide = format!("{}|\n{}|\n{}", "|a".repeat(2_000), "|-".repeat(2_000), "|b\n".repeat(2_000));
+    assert!(outline(&tokenizer, &wide).matches("td_open").count() <= 0x10000 + 2_000);
+}
+
 #[test]
 fn a_table_wins_over_a_fence() {
     assert!(outline(&CommonMarkTokenizer::default().with_tables(), "~~~a | b\n--- | ---").starts_with("table_open@0"));
