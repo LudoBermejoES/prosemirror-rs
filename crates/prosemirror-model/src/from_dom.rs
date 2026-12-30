@@ -4,7 +4,7 @@ use std::ops::Range;
 use serde_json::Value;
 
 use crate::{
-    Callback, ContentMatch, DomElement, DomNode, Fragment, Mark, ModelError, Node, NodeType,
+    dom::has_descendants, Callback, ContentMatch, DomElement, DomNode, Fragment, Mark, ModelError, Node, NodeType,
     ResolvedPos, Schema, Slice,
 };
 
@@ -131,12 +131,15 @@ pub struct DomParser {
     rules: Vec<DomParseRule>,
     normalize_lists: bool,
     styles: Vec<String>,
+    /// Whether a rule asks for ancestors.
+    descendants: bool,
 }
 
 impl DomParser {
     pub fn new(schema: Schema, rules: Vec<DomParseRule>) -> Self {
         let mut styles = Vec::new();
         let mut normalize_lists = true;
+        let mut descendants = false;
         for rule in &rules {
             match &rule.kind {
                 DomRuleKind::Style(style) => {
@@ -146,6 +149,7 @@ impl DomParser {
                     }
                 }
                 DomRuleKind::Tag { selector, .. } => {
+                    descendants |= has_descendants(selector);
                     let tag = selector.split(|ch: char| !ch.is_ascii_alphanumeric()).next().unwrap_or_default();
                     if is_list(tag) && rule.node.as_deref()
                         .and_then(|name| schema.node_type(name))
@@ -156,7 +160,7 @@ impl DomParser {
                 }
             }
         }
-        Self { schema, rules, normalize_lists, styles }
+        Self { schema, rules, normalize_lists, styles, descendants }
     }
 
     pub fn schema_rules(schema: &Schema) -> Vec<DomParseRule> {
@@ -274,6 +278,9 @@ struct ParseContext<'a, 'b> {
     nodes: Vec<NodeContext>,
     needs_block: bool,
     local_preserve: bool,
+    /// The element being read and those around it, from the outermost, without their
+    /// children. Only kept for rules that ask for ancestors.
+    around: Vec<DomElement>,
 }
 
 impl<'a, 'b> ParseContext<'a, 'b> {
@@ -300,7 +307,7 @@ impl<'a, 'b> ParseContext<'a, 'b> {
         };
         Ok(Self {
             parser, options, is_open, open: 0, next_id: 1, nodes: vec![top],
-            needs_block: false, local_preserve: false,
+            needs_block: false, local_preserve: false, around: Vec::new(),
         })
     }
 
@@ -310,7 +317,14 @@ impl<'a, 'b> ParseContext<'a, 'b> {
         if start > end || end > dom.children().len() {
             return Err(ModelError::Dom("DOM child range is out of bounds".to_owned()));
         }
+        self.enter_element(dom.as_element());
         self.add_children(dom.children(), dom.as_element().map(|el| el.name.as_str()), &[], &[], start..end)
+    }
+
+    fn enter_element(&mut self, element: Option<&DomElement>) {
+        if self.parser.descendants {
+            self.around.extend(element.map(DomElement::shallow));
+        }
     }
 
     fn top(&self) -> &NodeContext {
@@ -408,7 +422,13 @@ impl<'a, 'b> ParseContext<'a, 'b> {
         if element.name.eq_ignore_ascii_case("pre") || element.style("white-space").is_some_and(|style| style.contains("pre")) {
             self.local_preserve = true;
         }
+        let depth = self.around.len();
+        // A rule that does not consume the element reads it again.
+        if after.is_none() {
+            self.enter_element(Some(element));
+        }
         let result = self.add_element_inner(element, path, marks, after);
+        self.around.truncate(depth);
         self.local_preserve = preserve;
         result
     }
@@ -481,7 +501,10 @@ impl<'a, 'b> ParseContext<'a, 'b> {
         for (index, rule) in self.parser.rules.iter().enumerate().skip(after.map_or(0, |index| index + 1)) {
             let DomRuleKind::Tag { selector, namespace } = &rule.kind else { continue };
             let matches = self.options.selectors.and_then(|resolver| resolver.matches(element, path, selector))
-                .unwrap_or_else(|| element.matches(selector));
+                .unwrap_or_else(|| {
+                    let ancestors = self.around.split_last().map_or(&[][..], |(_, ancestors)| ancestors);
+                    element.matches_within(ancestors, selector)
+                });
             if !matches || namespace.as_ref().is_some_and(|namespace| Some(namespace) != element.namespace.as_ref())
                 || !self.rule_context(rule)
             {
@@ -572,10 +595,15 @@ impl<'a, 'b> ParseContext<'a, 'b> {
                     self.options.selectors.and_then(|resolver| resolver.content_path(element, path, selector))
                         .or_else(|| element.find_path(selector))
                 }));
+            let depth = self.around.len();
             let mut content_path = path.to_vec();
             let (content, name) = if let Some(inner_path) = inner_path.filter(|path| !path.is_empty()) {
                 let dom = take_at_path(&element.children, &inner_path)
                     .ok_or_else(|| ModelError::Dom("Invalid content element path".to_owned()))?;
+                for end in 1..=inner_path.len() {
+                    let inside = take_at_path(&element.children, &inner_path[..end]);
+                    self.enter_element(inside.and_then(DomNode::as_element));
+                }
                 content_path.extend(inner_path);
                 (dom.children(), dom.as_element().map(|el| el.name.as_str()))
             } else {
@@ -583,6 +611,7 @@ impl<'a, 'b> ParseContext<'a, 'b> {
             };
             self.find_around(path, &content_path, true)?;
             self.add_children(content, name, &content_path, &marks, 0..content.len())?;
+            self.around.truncate(depth);
             self.find_around(path, &content_path, false)?;
         }
         if let Some(id) = sync {

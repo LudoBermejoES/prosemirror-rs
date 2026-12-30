@@ -57,6 +57,21 @@ pub struct DomElement {
     pub children: Vec<DomNode>,
 }
 
+/// The compounds of a selector, split at the spaces outside its attribute conditions.
+fn compounds(selector: &str) -> Vec<&str> {
+    let mut condition = false;
+    let parts = selector.split(|ch: char| {
+        condition = ch == '[' || condition && ch != ']';
+        ch.is_ascii_whitespace() && !condition
+    });
+    parts.filter(|part| !part.is_empty()).collect()
+}
+
+/// Whether any of a comma-separated list of selectors asks for ancestors.
+pub(crate) fn has_descendants(selectors: &str) -> bool {
+    selectors.split(',').any(|selector| compounds(selector).len() > 1)
+}
+
 impl DomElement {
     pub fn new(name: impl Into<String>, children: Vec<DomNode>) -> Self {
         Self {
@@ -82,9 +97,31 @@ impl DomElement {
     }
 
     /// Match a comma-separated list of compound selectors. Each compound can
-    /// include a tag name, classes, an ID, and attribute conditions.
+    /// include a tag name, classes, an ID, and attribute conditions. A selector
+    /// with descendants never matches here: see [`DomElement::matches_within`].
     pub fn matches(&self, selectors: &str) -> bool {
-        selectors.split(',').any(|selector| self.matches_compound(selector.trim()))
+        self.matches_within(&[], selectors)
+    }
+
+    /// As [`DomElement::matches`], with compounds separated by spaces: all but
+    /// the last one have to match `ancestors`, given from the outermost.
+    pub fn matches_within(&self, ancestors: &[DomElement], selectors: &str) -> bool {
+        selectors.split(',').any(|selector| {
+            let mut parts = compounds(selector).into_iter().rev();
+            let mut above = ancestors.iter().rev();
+            parts.next().is_some_and(|own| self.matches_compound(own))
+                && parts.all(|part| above.any(|element| element.matches_compound(part)))
+        })
+    }
+
+    /// The element without its children.
+    pub(crate) fn shallow(&self) -> Self {
+        Self {
+            name: self.name.clone(),
+            namespace: self.namespace.clone(),
+            attributes: self.attributes.clone(),
+            children: Vec::new(),
+        }
     }
 
     fn matches_compound(&self, mut selector: &str) -> bool {
