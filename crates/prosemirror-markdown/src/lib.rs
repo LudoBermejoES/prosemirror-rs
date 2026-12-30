@@ -12,7 +12,7 @@ pub use to_markdown::{
     MarkdownSerializerOptions, MarkdownSerializerState, NodeSerializer,
 };
 pub use markdown_it;
-pub use tokenizer::{CommonMarkTokenizer, MarkdownTokenizer, Token, TokenNode, TokenRule};
+pub use tokenizer::{CommonMarkTokenizer, ListAfter, MarkdownTokenizer, Token, TokenNode, TokenRule};
 
 /// The tokenizer, parser, or serializer could not handle the supplied input.
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +29,8 @@ pub enum MarkdownError {
     InvalidSpec(String),
     #[error("Markdown token stream closed a node without an open node")]
     UnmatchedClose,
-    #[error("The Markdown schema could not create its top node")]
+    #[error("The top node of the schema cannot hold what the Markdown has")]
     MissingDocument,
+    #[error("More than {0} quotes, lists or images inside one another")]
+    TooNested(usize),
 }

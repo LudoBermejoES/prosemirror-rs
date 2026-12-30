@@ -1,22 +1,120 @@
 //! Rules of markdown-it 14 where the `markdown-it` crate reads something else.
 
+use std::collections::HashMap;
+use std::marker::PhantomData;
+use std::sync::OnceLock;
+
 use markdown_it::generics::inline::emph_pair::EmphMarker;
+use markdown_it::generics::inline::full_link::LinkPrefixScanner;
 use markdown_it::parser::block::{BlockRule, BlockState};
-use markdown_it::parser::extset::NodeExt;
+use markdown_it::parser::extset::{NodeExt, RootExt};
 use markdown_it::parser::inline::{InlineRoot, InlineRule, InlineState, TextSpecial};
-use markdown_it::plugins::cmark::block::blockquote::BlockquoteScanner;
+use markdown_it::plugins::cmark::block::blockquote::{Blockquote, BlockquoteScanner};
+use markdown_it::plugins::cmark::block::code::{CodeBlock, CodeScanner};
+use markdown_it::plugins::cmark::block::fence::{CodeFence, FenceScanner};
+use markdown_it::plugins::cmark::block::lheading::{LHeadingScanner, SetextHeader};
 use markdown_it::plugins::cmark::block::list::{BulletList, OrderedList};
+use markdown_it::plugins::cmark::block::paragraph::ParagraphScanner;
 use markdown_it::plugins::cmark::inline::emphasis::{Em, Strong};
 use markdown_it::plugins::extra::strikethrough::Strikethrough;
 use markdown_it::plugins::extra::tables::{self, ColumnAlignment, TableBody, TableCell, TableHead, TableRow};
 use markdown_it::{MarkdownIt, Node};
+use regex::Regex;
 
 pub(super) fn add(parser: &mut MarkdownIt) {
-    parser.block.add_rule::<Quote>().before::<BlockquoteScanner>();
-    parser.block.add_rule::<ListAfter>().before::<BlockquoteScanner>();
-    parser.inline.add_rule::<LoneBackslash>().before_all();
-    parser.inline.add_rule::<Pair<'*'>>().before_all();
-    parser.inline.add_rule::<Pair<'_'>>().before_all();
+    let block = &mut parser.block;
+    block.remove_rule::<BlockquoteScanner>();
+    block.add_rule::<Quote>().alias::<BlockquoteScanner>();
+    block.add_rule::<ListAfter>().before::<BlockquoteScanner>();
+    block.remove_rule::<CodeScanner>();
+    block.add_rule::<Reread<CodeScanner>>().alias::<CodeScanner>();
+    block.remove_rule::<FenceScanner>();
+    block.add_rule::<Reread<FenceScanner>>().alias::<FenceScanner>();
+    block.remove_rule::<LHeadingScanner>();
+    block.add_rule::<Reread<LHeadingScanner>>().alias::<LHeadingScanner>().before::<ParagraphScanner>().after_all();
+    block.remove_rule::<ParagraphScanner>();
+    block.add_rule::<Reread<ParagraphScanner>>().alias::<ParagraphScanner>().after_all();
+    let inline = &mut parser.inline;
+    inline.remove_rule::<LinkPrefixScanner<'!', true>>();
+    inline.add_rule::<Image>().alias::<LinkPrefixScanner<'!', true>>();
+    inline.add_rule::<LoneBackslash>().before_all();
+    inline.add_rule::<Pair<'*'>>().before_all();
+    inline.add_rule::<Pair<'_'>>().before_all();
+}
+
+/// Where a line inside a quote starts, after `>` and its space, and the columns that markdown-it
+/// counts before it: those since the quote around, not since the start of the line.
+#[derive(Debug, Default)]
+struct LineStarts(HashMap<usize, (usize, i32)>);
+
+impl RootExt for LineStarts {}
+
+fn line_start(state: &BlockState, line: usize) -> (usize, i32) {
+    let starts = state.root_ext.get::<LineStarts>();
+    starts.and_then(|starts| starts.0.get(&line).copied()).unwrap_or((state.line_offsets[line].line_start, 0))
+}
+
+fn set_line_start(state: &mut BlockState, line: usize, start: Option<(usize, i32)>) {
+    let starts = &mut state.root_ext.get_or_insert_default::<LineStarts>().0;
+    match start {
+        Some(start) => starts.insert(line, start),
+        None => starts.remove(&line),
+    };
+}
+
+/// The lines without `indent` columns, and where each one is in the source.
+fn lines(state: &BlockState, from: usize, to: usize, indent: i32, last_newline: bool) -> (String, Vec<(usize, usize)>) {
+    let mut text = String::new();
+    let mut mapping = Vec::new();
+    for line in from..to {
+        let offsets = &state.line_offsets[line];
+        let (mut start, before) = line_start(state, line);
+        let mut column = 0;
+        while start < offsets.line_end && column < indent {
+            column += match state.src.as_bytes()[start] {
+                b'\t' => 4 - (column + before) % 4,
+                b' ' => 1,
+                // The marker of a list.
+                _ if start < offsets.first_nonspace => 1,
+                _ => break,
+            };
+            start += 1;
+        }
+        mapping.push((text.len(), start));
+        text.extend((indent..column).map(|_| ' '));
+        text.push_str(&state.src[start..offsets.line_end]);
+        if line + 1 < to || last_newline && offsets.line_end < state.src.len() {
+            text.push('\n');
+        }
+    }
+    (text, mapping)
+}
+
+/// A rule of the library whose text is read with [`lines`]. The library drops the indent of the
+/// lines that go on with a paragraph outside its quote, and it counts tabs from the start of the line.
+struct Reread<R>(PhantomData<R>);
+
+impl<R: BlockRule> BlockRule for Reread<R> {
+    fn check(state: &mut BlockState) -> Option<()> {
+        R::check(state)
+    }
+
+    fn run(state: &mut BlockState) -> Option<(Node, usize)> {
+        let start = state.line;
+        let (mut node, count) = R::run(state)?;
+        let indent = i32::try_from(state.blk_indent).unwrap_or(i32::MAX);
+        if let Some(code) = node.cast_mut::<CodeBlock>() {
+            code.content = lines(state, start, start + count, indent + state.md.max_indent, false).0 + "\n";
+        } else if let Some(fence) = node.cast_mut::<CodeFence>() {
+            let end = start + 1 + fence.content.matches('\n').count();
+            fence.content = lines(state, start + 1, end, state.line_offsets[start].indent_nonspace, true).0;
+        } else {
+            let end = start + count - usize::from(node.is::<SetextHeader>());
+            let (text, mapping) = lines(state, start, end, indent, false);
+            node.children = vec![Node::new(InlineRoot::new(text, mapping))];
+        }
+        Some((node, count))
+    }
 }
 
 /// In the node around a quote while the rules are asked where it ends. Its content is read in a
@@ -26,7 +124,37 @@ struct EndOfQuote;
 
 impl NodeExt for EndOfQuote {}
 
+/// A quote, with tabs as wide as in markdown-it.
 struct Quote;
+
+impl Quote {
+    /// Takes the marker from `line` and tells whether nothing is after it.
+    fn open_line(state: &mut BlockState, line: usize) -> bool {
+        let offsets = state.line_offsets[line].clone();
+        let (_, before) = line_start(state, line);
+        let source = &state.src.as_bytes()[..offsets.line_end];
+        let mut start = offsets.first_nonspace + 1;
+        let mut initial = offsets.indent_nonspace + 1;
+        let next = source.get(start);
+        let space = matches!(next, Some(b' ' | b'\t'));
+        // A tab wider than one column gives one to the marker and stays.
+        let wide_tab = next == Some(&b'\t') && (before + initial) % 4 != 3;
+        if space && !wide_tab {
+            start += 1;
+            initial += 1;
+        }
+        let (mut column, mut text) = (initial, start);
+        while let Some(space @ (b' ' | b'\t')) = source.get(text) {
+            column += if *space == b' ' { 1 } else { 4 - (column + before + i32::from(wide_tab)) % 4 };
+            text += 1;
+        }
+        let columns = offsets.indent_nonspace + 1 + i32::from(space);
+        set_line_start(state, line, Some((start, columns)));
+        state.line_offsets[line].first_nonspace = text;
+        state.line_offsets[line].indent_nonspace = column - initial;
+        text >= offsets.line_end
+    }
+}
 
 impl BlockRule for Quote {
     fn check(state: &mut BlockState) -> Option<()> {
@@ -34,16 +162,60 @@ impl BlockRule for Quote {
     }
 
     fn run(state: &mut BlockState) -> Option<(Node, usize)> {
+        Self::check(state)?;
+        let first = state.line;
+        let mut before = Vec::new();
+        let mut end = first;
+        let mut empty = false;
         state.node.ext.insert(EndOfQuote);
-        let found = BlockquoteScanner::run(state);
+        while end < state.line_max && !state.is_empty(end) {
+            let start = state.root_ext.get::<LineStarts>().and_then(|starts| starts.0.get(&end).copied());
+            let old = (state.line_offsets[end].clone(), start);
+            if state.line_indent(end) >= 0 && state.get_line(end).starts_with('>') {
+                empty = Self::open_line(state, end);
+            } else {
+                if empty {
+                    break;
+                }
+                state.line = end;
+                if state.test_rules_at_line() {
+                    // The rules read this line with no indent around.
+                    let indent = i32::try_from(state.blk_indent).unwrap_or(i32::MAX);
+                    state.line_offsets[end].indent_nonspace -= indent;
+                    before.push(old);
+                    break;
+                }
+                // Only a paragraph can go on in it.
+                state.line_offsets[end].indent_nonspace = -1;
+            }
+            before.push(old);
+            end += 1;
+        }
         state.node.ext.remove::<EndOfQuote>();
-        found
+
+        let indent = std::mem::take(&mut state.blk_indent);
+        let line_max = std::mem::replace(&mut state.line_max, end);
+        let outside = std::mem::replace(&mut state.node, Node::new(Blockquote));
+        state.line = first;
+        state.md.block.tokenize(state);
+        let count = state.line - first;
+        state.line = first;
+        state.line_max = line_max;
+        state.blk_indent = indent;
+        for (line, (offsets, start)) in (first..).zip(before) {
+            state.line_offsets[line] = offsets;
+            set_line_start(state, line, start);
+        }
+        Some((std::mem::replace(&mut state.node, outside), count))
     }
 }
 
 /// Any list ends a quote or a table. The library asks for what a paragraph does: that it is not
 /// empty and starts at 1.
-struct ListAfter;
+///
+/// An application that reads some of those lines as text removes this rule and adds its own, which
+/// asks this one for the rest.
+pub struct ListAfter;
 
 impl BlockRule for ListAfter {
     fn check(state: &mut BlockState) -> Option<()> {
@@ -84,8 +256,13 @@ fn is_space(c: char) -> bool {
     matches!(c, ' ' | '\t')
 }
 
+/// `trim` of JavaScript.
+fn trim(text: &str) -> &str {
+    text.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
+}
+
 fn cells(line: &str) -> Vec<String> {
-    let line = line.trim();
+    let line = trim(line);
     let mut cells = vec![String::new()];
     let mut escaped = false;
     for c in line.chars() {
@@ -159,7 +336,7 @@ fn row(state: &BlockState, cells: Vec<String>) -> Node {
     let start = row.srcmap.map_or(0, |map| map.get_byte_offsets().0);
     for text in cells {
         let mut cell = Node::new(TableCell);
-        let text = text.trim();
+        let text = trim(&text);
         if !text.is_empty() {
             // Where a letter was in the source is not kept: nothing asks for it.
             cell.children.push(Node::new(InlineRoot::new(text.to_owned(), vec![(0, start)])));
@@ -194,7 +371,7 @@ impl BlockRule for Table {
         let mut added = 0_usize;
         while state.line < state.line_max
             && (0..state.md.max_indent).contains(&state.line_indent(state.line))
-            && !state.is_empty(state.line)
+            && !trim(state.get_line(state.line)).is_empty()
             && !state.test_rules_at_line()
         {
             let mut cells = cells(state.get_line(state.line));
@@ -232,6 +409,63 @@ impl InlineRule for LoneBackslash {
     }
 }
 
+/// The description of an image as it was written, in the image's node.
+#[derive(Debug)]
+pub(super) struct Label(pub(super) String);
+
+impl NodeExt for Label {}
+
+struct Image;
+
+impl InlineRule for Image {
+    const MARKER: char = '!';
+
+    fn check(state: &mut InlineState) -> Option<usize> {
+        LinkPrefixScanner::<'!', true>::check(state)
+    }
+
+    fn run(state: &mut InlineState) -> Option<(Node, usize)> {
+        let (mut image, length) = LinkPrefixScanner::<'!', true>::run(state)?;
+        let start = state.pos;
+        let mut open = 1;
+        state.pos += 2;
+        while let Some(c) = state.src[state.pos..state.pos_max].chars().next() {
+            open -= usize::from(c == ']');
+            if open == 0 {
+                break;
+            }
+            let before = state.pos;
+            state.md.inline.skip_token(state);
+            open += usize::from(c == '[' && state.pos == before + 1);
+        }
+        image.ext.insert(Label(state.src[start + 2..state.pos].to_owned()));
+        state.pos = start;
+        Some((image, length))
+    }
+}
+
+/// `scan_delims` of the library, with the symbols and the spaces of markdown-it: how many markers
+/// there are, and whether they can open and close.
+fn scan(state: &InlineState, marker: char) -> (usize, bool, bool) {
+    static SYMBOL: OnceLock<Regex> = OnceLock::new();
+    let symbol = SYMBOL.get_or_init(|| Regex::new(r"[\p{P}\p{S}]").expect("it is constant"));
+    let kind = |c: Option<char>| {
+        let c = c.unwrap_or(' ');
+        let space = c.is_whitespace() && !matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}');
+        (space, !space && symbol.is_match(c.encode_utf8(&mut [0; 4])))
+    };
+    let rest = &state.src[state.pos..state.pos_max];
+    let after = rest.trim_start_matches(marker);
+    let (space_before, symbol_before) = kind(state.src[..state.pos].chars().next_back());
+    let (space_after, symbol_after) = kind(after.chars().next());
+    let left = !space_after && (!symbol_after || space_before || symbol_before);
+    let right = !space_before && (!symbol_before || space_after || symbol_after);
+    let split = marker != '_';
+    let open = left && (split || !right || symbol_before);
+    let close = right && (split || !left || symbol_after);
+    (rest.len() - after.len(), open, close)
+}
+
 /// The places before which nothing opens a pair, for each kind of run that looked.
 #[derive(Debug, Default)]
 struct NoOpener<const MARKER: char>([usize; 6]);
@@ -253,22 +487,25 @@ impl<const MARKER: char> InlineRule for Pair<MARKER> {
         if !state.src[state.pos..state.pos_max].starts_with(MARKER) {
             return None;
         }
-        let run = state.scan_delims(state.pos, MARKER != '_');
-        let mut closer = EmphMarker {
-            marker: MARKER,
-            length: run.length,
-            remaining: run.length,
-            open: run.can_open,
-            close: run.can_close,
-        };
+        let (length, open, close) = scan(state, MARKER);
+        // The odd `~` of a run is text, and one alone does not pair.
+        let odd = usize::from(MARKER == '~') * (length % 2);
+        if length == odd {
+            return None;
+        }
+        let mut closer = EmphMarker { marker: MARKER, length, remaining: length - odd, open, close };
         if closer.close {
             close_pairs::<MARKER>(state, &mut closer);
+        }
+        if odd == 1 {
+            let text = EmphMarker { marker: MARKER, length: 1, remaining: 1, open: false, close: false };
+            state.node.children.push(Node::new(text));
         }
         let node = match closer.remaining {
             0 => state.node.children.pop()?,
             _ => Node::new(closer),
         };
-        Some((node, run.length))
+        Some((node, length))
     }
 }
 

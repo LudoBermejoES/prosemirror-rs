@@ -193,11 +193,8 @@ impl MarkdownParser {
         while !state.stack.is_empty() {
             doc = state.close_node()?;
         }
-        if let Some(doc) = doc {
-            return Ok(doc);
-        }
-        self.schema.top_node_type().create_and_fill(None, None, None)?
-            .ok_or(MarkdownError::MissingDocument)
+        // JavaScript gives an empty document instead, and the text is lost.
+        doc.ok_or(MarkdownError::MissingDocument)
     }
 }
 

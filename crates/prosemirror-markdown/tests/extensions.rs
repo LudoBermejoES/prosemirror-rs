@@ -4,7 +4,7 @@ use prosemirror_markdown::markdown_it::parser::block::{BlockRule, BlockState};
 use prosemirror_markdown::markdown_it::parser::inline::{InlineRule, InlineState};
 use prosemirror_markdown::markdown_it::Node as AstNode;
 use prosemirror_markdown::{
-    default_markdown_serializer, schema, CommonMarkTokenizer, MarkdownParser, MarkdownSerializer, MarkdownSerializerOptions,
+    default_markdown_serializer, schema, CommonMarkTokenizer, ListAfter, MarkdownError, MarkdownParser, MarkdownSerializer, MarkdownSerializerOptions,
     MarkdownTokenizer, ParseSpec, Token, TokenNode,
 };
 use serde_json::{json, Value};
@@ -195,4 +195,123 @@ fn specs_are_renamed_and_ignored_when_the_type_is_missing() {
         schema().clone(), CommonMarkTokenizer::default(), specs.map(|(name, spec)| (name.to_owned(), spec)),
     ).unwrap();
     assert_eq!(parser.parse("*a*![b](c)\n\n---").unwrap().to_string(), "doc(paragraph(\"a\"), horizontal_rule)");
+}
+
+/// The expected tokens and contents from here on are those of markdown-it 14.3.3.
+#[test]
+fn pairs_of_delimiters_are_those_of_markdown_it() {
+    let tokenizer = CommonMarkTokenizer::default().with_strikethrough();
+    let cases = [
+        ("~~a~b~~~~c~~", "s_open 'a~b' s_close s_open 'c' s_close"),
+        ("~~a~~~", "s_open 'a' s_close '~'"),
+        ("~~a~~~~~b~~", "s_open 'a' s_close '~' s_open 'b' s_close"),
+        ("~a~", "'~a~'"),
+        // A symbol is punctuation, also outside the first plane.
+        ("€**—a—**", "'€' strong_open '—a—' strong_close"),
+        ("a**€b**", "'a**€b**'"),
+        ("a**🦊b**", "'a**🦊b**'"),
+        // These are spaces for Unicode only.
+        ("**—a—**\u{2028}", "'**—a—**\u{2028}'"),
+        ("**—a—**\u{85}", "'**—a—**\u{85}'"),
+        ("**—a—**\u{a0}", "strong_open '—a—' strong_close '\u{a0}'"),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(outline(&tokenizer, source), format!("paragraph_open@0 ({expected}) paragraph_close"), "{source:?}");
+    }
+}
+
+#[test]
+fn cells_and_the_end_of_a_table_are_those_of_markdown_it() {
+    let tokenizer = CommonMarkTokenizer::default().with_tables();
+    let cells = outline(&tokenizer, "|\u{85}a\u{feff}|\n|---|\n|\u{feff}b\u{85}|");
+    assert!(cells.contains("th_open ('\u{85}a') th_close"), "{cells:?}");
+    assert!(cells.contains("td_open ('b\u{85}') td_close"), "{cells:?}");
+    let after = outline(&tokenizer, "| a |\n|---|\n| b |\n\u{a0}\nc");
+    assert!(after.ends_with("table_close paragraph_open@3 ('\u{a0}' softbreak 'c') paragraph_close"), "{after:?}");
+}
+
+#[test]
+fn code_in_quotes_has_the_spaces_of_markdown_it() {
+    fn code(tokens: &[Token]) -> Option<&str> {
+        let found = tokens.iter().find(|token| token.tag == "code").map(|token| token.content.as_str());
+        found.or_else(|| tokens.iter().find_map(|token| code(&token.children)))
+    }
+    let cases = [
+        ("> > \t\ta", "  a\n"),
+        ("> > ```\n> > \t\ta\n> > ```", "\t\ta\n"),
+        (">\t\ta", "  a\n"),
+        ("> `a\n   b`", "a    b"),
+        ("> - `a\n    b`", "a   b"),
+        ("`a\n   b`", "a    b"),
+    ];
+    for (source, expected) in cases {
+        let tokens = CommonMarkTokenizer::default().tokenize(source, &mut json!({})).unwrap();
+        assert_eq!(code(&tokens), Some(expected), "{source:?}");
+    }
+}
+
+#[test]
+fn an_image_keeps_its_description_as_written() {
+    let source = "![![*b* [c]](/d) \\]](/e)\n\n![[f]][f]\n\n[f]: /g";
+    let tokens = CommonMarkTokenizer::default().tokenize(source, &mut json!({})).unwrap();
+    let image = &tokens[1].children[0];
+    assert_eq!(image.content, "![*b* [c]](/d) \\]");
+    assert_eq!(image.children[0].content, "*b* [c]");
+    assert_eq!(tokens[4].children[0].content, "[f]");
+}
+
+struct OnlyBullets;
+impl BlockRule for OnlyBullets {
+    fn check(state: &mut BlockState) -> Option<()> {
+        let number = state.get_line(state.line).starts_with(|c: char| c.is_ascii_digit());
+        if number { None } else { ListAfter::check(state) }
+    }
+
+    fn run(_: &mut BlockState) -> Option<(AstNode, usize)> {
+        None
+    }
+}
+
+#[test]
+fn an_application_decides_which_lists_end_a_quote() {
+    let tokenizer = CommonMarkTokenizer::default().with_rules(|parser| {
+        parser.block.remove_rule::<ListAfter>();
+        parser.block.add_rule::<OnlyBullets>();
+    });
+    assert_eq!(outline(&tokenizer, "> a\n3. b"), "blockquote_open@0 paragraph_open@0 ('a' softbreak '3. b') paragraph_close blockquote_close");
+    assert!(outline(&tokenizer, "> a\n*").contains("blockquote_close bullet_list_open@1"));
+}
+
+#[test]
+fn nesting_without_limit_is_an_error_and_not_the_end_of_the_program() {
+    let read = || {
+        let parser = MarkdownParser::new(
+            schema().clone(), CommonMarkTokenizer::default().with_tables().with_strikethrough(),
+            prosemirror_markdown::default_markdown_parser().tokens().to_vec(),
+        ).unwrap();
+        for (mark, most) in [("> ", 99), ("- ", 50), ("1. ", 50), ("> - ", 33)] {
+            let doc = parser.parse(&(mark.repeat(most) + "a")).unwrap();
+            assert_eq!(doc.text_content(), "a", "{mark}");
+            for count in [most + 1, 3_000] {
+                let error = parser.parse(&(mark.repeat(count) + "a")).err();
+                assert!(matches!(error, Some(MarkdownError::TooNested(_))), "{mark}");
+            }
+        }
+        let images = |count: usize| "![".repeat(count) + "a" + &"](b)".repeat(count);
+        assert!(parser.parse(&images(50)).is_ok());
+        assert!(matches!(parser.parse(&images(150)), Err(MarkdownError::TooNested(_))));
+        // Marks inside one another have no limit.
+        let marks = "*a **b ".repeat(500) + &"c** d*".repeat(500);
+        assert!(parser.parse(&marks).unwrap().text_content().ends_with("c d"));
+    };
+    // A quarter of the main thread of Windows.
+    std::thread::Builder::new().stack_size(256 * 1024).spawn(read).unwrap().join().unwrap();
+}
+
+#[test]
+fn what_the_document_cannot_hold_is_an_error() {
+    let parser = prosemirror_markdown::default_markdown_parser();
+    let error = parser.parse_tokens(&[Token::new("image", "img").with_attr("src", "a")]).unwrap_err();
+    assert!(matches!(error, MarkdownError::MissingDocument));
+    assert_eq!(parser.parse_tokens(&[]).unwrap().to_string(), "doc(paragraph)");
 }

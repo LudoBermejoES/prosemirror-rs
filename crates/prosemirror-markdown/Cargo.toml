@@ -13,4 +13,5 @@ prosemirror-model.workspace = true
 prosemirror-schema-basic.workspace = true
 regex = "1"
 serde_json.workspace = true
+stacker = "0.1.2"
 thiserror.workspace = true

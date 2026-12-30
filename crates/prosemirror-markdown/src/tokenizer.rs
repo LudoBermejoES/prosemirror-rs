@@ -12,6 +12,12 @@ use crate::MarkdownError;
 
 mod rules;
 
+pub use rules::ListAfter;
+
+/// How many quotes, lists, items and images can be inside one another. There markdown-it loses the
+/// text; here it is an error.
+const MAX_NESTING: usize = 100;
+
 /// A Markdown-it-compatible token consumed by the configurable parser.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Token {
@@ -190,7 +196,7 @@ impl MarkdownTokenizer for CommonMarkTokenizer {
         let source = &source.replace("\r\n", "\n").replace('\r', "\n").replace('\0', "\u{fffd}");
         let root = self.parser.parse(source);
         let line_starts: Vec<_> = std::iter::once(0).chain(source.match_indices('\n').map(|(at, _)| at + 1)).collect();
-        let mut converter = Converter { source, line_starts: &line_starts, tokens: Vec::new() };
+        let mut converter = Converter { source, line_starts: &line_starts, depth: 0, tokens: Vec::new() };
         converter.emit_children(&root.children)?;
         let mut tokens = converter.tokens;
         set_levels(&mut tokens);
@@ -218,6 +224,7 @@ fn set_levels(tokens: &mut [Token]) {
 struct Converter<'a> {
     source: &'a str,
     line_starts: &'a [usize],
+    depth: usize,
     tokens: Vec<Token>,
 }
 
@@ -231,8 +238,19 @@ impl Converter<'_> {
 
     fn emit(&mut self, node: &AstNode) -> Result<(), MarkdownError> {
         let first = self.tokens.len();
-        self.emit_node(node)?;
-        if is_block(node) {
+        let list = node.is::<block::list::OrderedList>() || node.is::<block::list::BulletList>();
+        let block = is_block(node);
+        let nested = block || node.is::<inline::image::Image>();
+        if nested && self.depth >= MAX_NESTING {
+            return Err(MarkdownError::TooNested(MAX_NESTING));
+        }
+        // An item is one more.
+        let levels = usize::from(nested) + usize::from(list);
+        self.depth += levels;
+        // Nothing limits the marks inside one another.
+        stacker::maybe_grow(64 * 1024, 1024 * 1024, || self.emit_node(node))?;
+        self.depth -= levels;
+        if block {
             let line = self.line(node);
             if let Some(token) = self.tokens.get_mut(first) {
                 token.line = token.line.or(line);
@@ -307,6 +325,7 @@ impl Converter<'_> {
         } else if let Some(image) = node.cast::<inline::image::Image>() {
             let mut token = Token::new("image", "img").with_attr("src", &image.url).with_attr("alt", "");
             token.children = self.inline_tokens(&node.children, false)?;
+            token.content = node.ext.get::<rules::Label>().map_or_else(String::new, |label| label.0.clone());
             if let Some(title) = &image.title {
                 token = token.with_attr("title", title);
             }
@@ -380,7 +399,7 @@ impl Converter<'_> {
     }
 
     fn inline_tokens(&self, children: &[AstNode], merge_text: bool) -> Result<Vec<Token>, MarkdownError> {
-        let mut child_parser = Self { source: self.source, line_starts: self.line_starts, tokens: Vec::new() };
+        let mut child_parser = Self { source: self.source, line_starts: self.line_starts, depth: self.depth, tokens: Vec::new() };
         child_parser.emit_children(children)?;
         if !merge_text {
             return Ok(child_parser.tokens);
