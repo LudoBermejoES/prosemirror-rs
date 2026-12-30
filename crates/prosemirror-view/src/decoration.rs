@@ -331,21 +331,27 @@ impl DecorationSet {
     }
 
     pub fn remove(&self, decorations: &[Decoration]) -> Self {
-        self.remove_at(decorations, 0)
+        let mut decorations = decorations.to_vec();
+        decorations.sort_by_key(|span| span.from);
+        self.remove_at(&decorations, 0)
     }
 
+    /// `decorations` are in order.
     fn remove_at(&self, decorations: &[Decoration], offset: usize) -> Self {
         if decorations.is_empty() || self.is_empty() {
             return self.clone();
         }
         let local: Vec<_> = self.local().iter().filter(|span| {
-            !decorations.contains(&span.at(span.from + offset, span.to + offset))
+            let span = span.at(span.from + offset, span.to + offset);
+            let first = decorations.partition_point(|other| other.from < span.from);
+            !decorations[first..].iter().take_while(|other| other.from == span.from).any(|other| *other == span)
         }).cloned().collect();
         let mut changed = local.len() != self.local().len();
         let children = self.children().iter().filter_map(|child| {
-            let found: Vec<_> = decorations.iter().filter(|span| {
-                span.from > child.from + offset && span.to < child.to + offset
-            }).cloned().collect();
+            let first = decorations.partition_point(|span| span.from <= child.from + offset);
+            let last = decorations.partition_point(|span| span.from < child.to + offset);
+            let found: Vec<_> = decorations[first..last.max(first)].iter()
+                .filter(|span| span.to < child.to + offset).cloned().collect();
             let next = child.decorations.remove_at(&found, offset + child.from + 1);
             changed |= !next.ptr_eq(&child.decorations);
             (!next.is_empty()).then_some(ChildDecorations { from: child.from, to: child.to, decorations: next })
@@ -428,7 +434,12 @@ impl DecorationGroup {
 fn build_tree(
     node: &Node, spans: Vec<Decoration>, offset: usize, on_remove: &mut impl FnMut(&Value),
 ) -> DecorationSet {
+    let mut spans = spans;
+    // In order, so that each child looks only at its own. The sort is stable: those at one place
+    // stay as they came.
+    spans.sort_by_key(|span| span.from);
     let mut spans: Vec<_> = spans.into_iter().map(Some).collect();
+    let mut next = 0;
     let mut children = Vec::new();
     node.content().for_each(|child, local_start, _| {
         if child.is_leaf() {
@@ -436,9 +447,14 @@ fn build_tree(
         }
         let start = offset + local_start;
         let end = start + child.node_size();
-        let inside: Vec<_> = spans.iter_mut().filter_map(|span| {
-            if span.as_ref().is_some_and(|span| span.from > start && span.to < end) { span.take() } else { None }
-        }).collect();
+        let mut inside = Vec::new();
+        while let Some(slot) = spans.get_mut(next) {
+            let Some(span) = slot.as_ref().filter(|span| span.from < end) else { break };
+            if span.from > start && span.to < end {
+                inside.extend(slot.take());
+            }
+            next += 1;
+        }
         if !inside.is_empty() {
             let subtree = build_tree(child, inside, start + 1, on_remove);
             if !subtree.is_empty() {

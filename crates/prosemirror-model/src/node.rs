@@ -441,10 +441,12 @@ impl Node {
                 || self.text().map_or(0, |text| text.encode_utf16().count()),
                 |units| units.len(),
             )
-        } else if self.is_leaf() {
-            1
         } else {
-            2 + self.inner.content.size()
+            match self.inner.content.size() {
+                0 if self.is_leaf() => 1,
+                // Without a look at the type: this runs for every sibling before a position.
+                size => 2 + size,
+            }
         }
     }
 

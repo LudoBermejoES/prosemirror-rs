@@ -1,7 +1,6 @@
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -15,28 +14,33 @@ use crate::{CellSelection, Selection, SelectionRange};
 #[derive(Clone, Debug)]
 pub struct Transaction {
     pub transform: Transform,
-    pub selection: Selection,
     pub stored_marks: Option<Vec<Mark>>,
     pub meta: HashMap<String, Value>,
     typed_meta: HashMap<String, TypedMeta>,
     pub time: u64,
     initial_selection: Selection,
-    selection_origin: Selection,
-    selection_index: usize,
-    selection_read: ReadFlag,
+    selection: CurrentSelection,
     selection_set: bool,
     stored_marks_set: bool,
     scrolled_into_view: bool,
     appended_transaction: Option<Arc<Transaction>>,
 }
 
-/// Whether the selection was read since the last step. Atomic because reading takes `&self`.
-#[derive(Debug, Default)]
-struct ReadFlag(AtomicBool);
+/// ProseMirror's `curSelection` and `curSelectionFor`: the selection when it was last read or set,
+/// and how many steps there were. A lock because reading takes `&self`.
+#[derive(Debug)]
+struct CurrentSelection(Mutex<(Selection, usize)>);
 
-impl Clone for ReadFlag {
+impl CurrentSelection {
+    fn new(selection: Selection, steps: usize) -> Self {
+        Self(Mutex::new((selection, steps)))
+    }
+}
+
+impl Clone for CurrentSelection {
     fn clone(&self) -> Self {
-        Self(AtomicBool::new(self.0.load(Ordering::Relaxed)))
+        let (selection, steps) = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        Self::new(selection, steps)
     }
 }
 
@@ -56,15 +60,12 @@ impl Transaction {
     pub fn new(doc: Node, selection: Selection) -> Self {
         Self {
             transform: Transform::new(doc),
-            selection: selection.clone(),
             stored_marks: None,
             meta: HashMap::new(),
             typed_meta: HashMap::new(),
             time: transaction_time(),
             initial_selection: selection.clone(),
-            selection_origin: selection,
-            selection_index: 0,
-            selection_read: ReadFlag::default(),
+            selection: CurrentSelection::new(selection, 0),
             selection_set: false,
             stored_marks_set: false,
             scrolled_into_view: false,
@@ -111,18 +112,16 @@ impl Transaction {
     }
 
     /// The selection mapped through the steps so far. As in ProseMirror, reading it settles it:
-    /// later steps map what was read, not the selection before the earlier steps.
+    /// later steps map what was read, not the selection before the earlier steps. Nothing is
+    /// mapped until it is read, so that many steps in a row do not cost a selection each.
     pub fn selection(&self) -> Selection {
-        self.selection_read.0.store(true, Ordering::Relaxed);
-        self.mapped_selection()
-    }
-
-    fn mapped_selection(&self) -> Selection {
-        if self.selection_index == self.steps().len() {
-            return self.selection.clone();
+        let mut current = self.selection.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let steps = self.steps().len();
+        if current.1 < steps {
+            let mapping = self.mapping().slice(current.1, steps);
+            *current = (current.0.map(self.doc(), &mapping), steps);
         }
-        let mapping = self.mapping().slice(self.selection_index, self.steps().len());
-        self.selection_origin.map(self.doc(), &mapping)
+        current.0.clone()
     }
 
     pub fn set_selection(&mut self, selection: Selection) -> &mut Self {
@@ -135,9 +134,7 @@ impl Transaction {
                 },
             "Selection must point at the current document"
         );
-        self.selection_origin = selection.clone();
-        self.selection_index = self.steps().len();
-        self.selection = selection;
+        self.selection = CurrentSelection::new(selection, self.steps().len());
         self.selection_set = true;
         self.stored_marks = None;
         self.stored_marks_set = false;
@@ -496,11 +493,6 @@ impl Transaction {
 
     fn finish_steps(&mut self, before: usize) {
         if self.steps().len() != before {
-            if std::mem::take(self.selection_read.0.get_mut()) {
-                self.selection_origin = self.selection.clone();
-                self.selection_index = before;
-            }
-            self.selection = self.mapped_selection();
             self.stored_marks = None;
             self.stored_marks_set = false;
         }
